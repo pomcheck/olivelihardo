@@ -9,6 +9,11 @@ class_name SpinningStool
 var _attack_time: float = 0.0
 
 
+func reset_to_sleeping() -> void:
+	_attack_time = 0.0
+	super.reset_to_sleeping()
+
+
 func execute_attack(delta: float) -> void:
 	_attack_time += delta
 	if _attack_time >= attack_duration:

@@ -11,6 +11,9 @@
 [ext_resource type="Texture2D" path="res://textures/oak_grain.svg" id="9_oak"]
 [ext_resource type="PackedScene" path="res://showroom_display.tscn" id="10_display"]
 [ext_resource type="Script" path="res://showroom_dressing.gd" id="11_dressing"]
+[ext_resource type="PackedScene" path="res://expanding_sofa.tscn" id="12_sofa"]
+[ext_resource type="PackedScene" path="res://spinning_stool.tscn" id="13_stool"]
+[ext_resource type="PackedScene" path="res://folding_trap_chair.tscn" id="14_trap"]
 
 [sub_resource type="ShaderMaterial" id="FloorMaterial"]
 shader = ExtResource("7_toon_shader")
@@ -194,6 +197,18 @@ material_override = SubResource("FloorMaterial")
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Zone1StartPlateau"]
 shape = SubResource("Zone1Shape")
 
+[node name="StartWalkway" type="StaticBody3D" parent="."]
+position = Vector3(-35.25, -0.25, 29)
+
+[node name="Surface" type="MeshInstance3D" parent="StartWalkway"]
+mesh = SubResource("UnitBoxMesh")
+scale = Vector3(10.5, 0.5, 7)
+material_override = SubResource("WoodFloorMaterial")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="StartWalkway"]
+shape = SubResource("UnitBoxShape")
+scale = Vector3(10.5, 0.5, 7)
+
 [node name="Ramp1" type="StaticBody3D" parent="."]
 position = Vector3(-18, 1.19, 29)
 rotation = Vector3(-0.17671, 1.570796, 0)
@@ -314,28 +329,28 @@ material_override = SubResource("RampMaterial")
 shape = SubResource("RampShape")
 
 [node name="Zone5ApproachFloor" type="StaticBody3D" parent="."]
-position = Vector3(21.55, 4.75, 5)
+position = Vector3(21.55, 4.75, 8.95)
 
 [node name="Surface" type="MeshInstance3D" parent="Zone5ApproachFloor"]
 mesh = SubResource("UnitBoxMesh")
-scale = Vector3(7.1, 0.5, 58)
+scale = Vector3(7.1, 0.5, 65.9)
 material_override = SubResource("WoodFloorMaterial")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Zone5ApproachFloor"]
 shape = SubResource("UnitBoxShape")
-scale = Vector3(7.1, 0.5, 58)
+scale = Vector3(7.1, 0.5, 65.9)
 
 [node name="Zone5ExitFloor" type="StaticBody3D" parent="."]
 position = Vector3(27.55, 4.75, 0)
 
 [node name="Surface" type="MeshInstance3D" parent="Zone5ExitFloor"]
 mesh = SubResource("UnitBoxMesh")
-scale = Vector3(4.9, 0.5, 68)
+scale = Vector3(4.9, 0.5, 83.8)
 material_override = SubResource("WoodFloorMaterial")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Zone5ExitFloor"]
 shape = SubResource("UnitBoxShape")
-scale = Vector3(4.9, 0.5, 68)
+scale = Vector3(4.9, 0.5, 83.8)
 
 [node name="FallFloor" type="StaticBody3D" parent="."]
 position = Vector3(0, -12, 0)
@@ -346,16 +361,28 @@ shape = SubResource("FallFloorShape")
 [node name="OuterWalls" type="Node3D" parent="."]
 
 [node name="WestWall" type="StaticBody3D" parent="OuterWalls"]
-position = Vector3(-30.2, 6, 0)
+position = Vector3(-30.2, 6, -8.35)
 
 [node name="Mesh" type="MeshInstance3D" parent="OuterWalls/WestWall"]
 mesh = SubResource("UnitBoxMesh")
-scale = Vector3(0.6, 12, 84.4)
+scale = Vector3(0.6, 12, 67.7)
 material_override = SubResource("WallMaterial")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="OuterWalls/WestWall"]
 shape = SubResource("UnitBoxShape")
-scale = Vector3(0.6, 12, 84.4)
+scale = Vector3(0.6, 12, 67.7)
+
+[node name="WestWallSouth" type="StaticBody3D" parent="OuterWalls"]
+position = Vector3(-30.2, 6, 37.35)
+
+[node name="Mesh" type="MeshInstance3D" parent="OuterWalls/WestWallSouth"]
+mesh = SubResource("UnitBoxMesh")
+scale = Vector3(0.6, 12, 9.7)
+material_override = SubResource("WallMaterial")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="OuterWalls/WestWallSouth"]
+shape = SubResource("UnitBoxShape")
+scale = Vector3(0.6, 12, 9.7)
 
 [node name="EastWall" type="StaticBody3D" parent="OuterWalls"]
 position = Vector3(30.2, 6, 0)
@@ -553,7 +580,7 @@ position = Vector3(12, 4, 20)
 position = Vector3(24, 5, -14)
 
 [node name="Player" type="CharacterBody3D" parent="." unique_id=2118346341 groups=["player"]]
-position = Vector3(-27, 0, 29)
+position = Vector3(-38, 0, 29)
 script = ExtResource("1_player")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Player" unique_id=1898230759]
@@ -628,7 +655,7 @@ mesh = SubResource("PlayerShoeMesh")
 script = ExtResource("2_hud")
 
 [node name="StartCheckpoint" type="Area3D" parent="."]
-position = Vector3(-27, 0, 29)
+position = Vector3(-37.5, 0, 29)
 collision_layer = 0
 collision_mask = 1
 script = ExtResource("3_checkpoint")
@@ -646,6 +673,50 @@ script = ExtResource("3_checkpoint")
 checkpoint_name = "Middle"
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="MiddleCheckpoint"]
+position = Vector3(0, 1, 0)
+shape = SubResource("CheckpointShape")
+
+[node name="RampCheckpoint" type="Area3D" parent="."]
+position = Vector3(-12, 2.5, -19)
+collision_layer = 0
+collision_mask = 1
+script = ExtResource("3_checkpoint")
+checkpoint_name = "North Ramp Entry"
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="RampCheckpoint"]
+position = Vector3(0, 1, 0)
+shape = SubResource("CheckpointShape")
+
+[node name="LowerTerraceCheckpoint" type="Area3D" parent="."]
+position = Vector3(0, 1.5, -21)
+collision_layer = 0
+collision_mask = 1
+script = ExtResource("3_checkpoint")
+checkpoint_name = "Lower Terrace"
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="LowerTerraceCheckpoint"]
+position = Vector3(0, 1, 0)
+shape = SubResource("CheckpointShape")
+
+[node name="UpperTerraceCheckpoint" type="Area3D" parent="."]
+position = Vector3(12, 4, -21)
+collision_layer = 0
+collision_mask = 1
+script = ExtResource("3_checkpoint")
+checkpoint_name = "Upper Terrace"
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="UpperTerraceCheckpoint"]
+position = Vector3(0, 1, 0)
+shape = SubResource("CheckpointShape")
+
+[node name="FinalCheckpoint" type="Area3D" parent="."]
+position = Vector3(24, 5, 20)
+collision_layer = 0
+collision_mask = 1
+script = ExtResource("3_checkpoint")
+checkpoint_name = "Final"
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="FinalCheckpoint"]
 position = Vector3(0, 1, 0)
 shape = SubResource("CheckpointShape")
 
@@ -674,3 +745,28 @@ position = Vector3(12, 4, 0)
 
 [node name="FlyingArmchairExit" parent="." instance=ExtResource("5_armchair")]
 position = Vector3(24, 5, 12)
+
+[node name="ExpandingSofaWest" parent="." instance=ExtResource("12_sofa")]
+position = Vector3(-24, 0, 12)
+detection_radius = 9.0
+
+[node name="ExpandingSofaEast" parent="." instance=ExtResource("12_sofa")]
+position = Vector3(0, 1.5, 20)
+detection_radius = 8.0
+move_speed = 1.5
+
+[node name="SpinningStoolLow" parent="." instance=ExtResource("13_stool")]
+position = Vector3(-12, 2.5, -18)
+detection_radius = 7.5
+
+[node name="SpinningStoolUpper" parent="." instance=ExtResource("13_stool")]
+position = Vector3(12, 4, 18)
+detection_radius = 8.0
+
+[node name="FoldingTrapChairLow" parent="." instance=ExtResource("14_trap")]
+position = Vector3(-3, 1.5, 8)
+detection_radius = 5.5
+
+[node name="FoldingTrapChairUpper" parent="." instance=ExtResource("14_trap")]
+position = Vector3(21, 5, -10)
+detection_radius = 6.0

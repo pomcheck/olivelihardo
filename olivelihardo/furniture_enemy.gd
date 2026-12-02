@@ -144,12 +144,13 @@ func _make_toon_material(source: StandardMaterial3D) -> ShaderMaterial:
 	var toon_material: ShaderMaterial = ShaderMaterial.new()
 	toon_material.shader = TOON_SHADER
 	toon_material.set_shader_parameter("albedo_color", source.albedo_color)
-	toon_material.set_shader_parameter("albedo_texture", source.albedo_texture)
 	toon_material.set_shader_parameter("use_albedo_texture", source.albedo_texture != null)
 	toon_material.set_shader_parameter(
 		"texture_scale",
 		Vector2(source.uv1_scale.x, source.uv1_scale.y)
 	)
+	if source.albedo_texture != null:
+		toon_material.set_shader_parameter("albedo_texture", source.albedo_texture)
 	return toon_material
 
 

@@ -8,6 +8,12 @@ var _dash_direction: Vector3 = Vector3.ZERO
 var _dash_remaining: float = 0.0
 
 
+func reset_to_sleeping() -> void:
+	_dash_direction = Vector3.ZERO
+	_dash_remaining = 0.0
+	super.reset_to_sleeping()
+
+
 func execute_attack(delta: float) -> void:
 	if _dash_remaining <= 0.0:
 		_dash_direction = _player_direction()

@@ -40,6 +40,7 @@ func _ready() -> void:
 	_create_start_gate()
 	_create_ramp_rails()
 	_create_wayfinding()
+	_create_entry_and_finish_dressing()
 	_create_floor_wear_and_rugs()
 	_create_department_vignettes()
 	_add_sofa_details()
@@ -136,6 +137,8 @@ func _create_ramp_rails() -> void:
 
 func _create_wayfinding() -> void:
 	var arrow_sites: Array[Vector3] = [
+		Vector3(-36.0, 0.03, 29.0),
+		Vector3(-33.0, 0.03, 29.0),
 		Vector3(-27.0, 0.03, 29.0),
 		Vector3(-25.65, 0.03, 29.0),
 		Vector3(-12.0, 2.53, 18.0),
@@ -153,14 +156,17 @@ func _create_wayfinding() -> void:
 		Vector3(24.0, 5.03, -19.0),
 		Vector3(24.0, 5.03, -5.0),
 		Vector3(24.0, 5.03, 9.0),
-		Vector3(24.0, 5.03, 23.0)
+		Vector3(24.0, 5.03, 23.0),
+		Vector3(24.0, 5.03, 34.0),
+		Vector3(24.0, 5.03, 39.0)
 	]
 	var arrow_rotations: Array[float] = [
-		0.0, 0.0,
+		0.0, 0.0, 0.0, 0.0,
 		PI * 0.5, PI * 0.5, PI * 0.5, PI * 0.5,
 		-PI * 0.5, -PI * 0.5, -PI * 0.5, -PI * 0.5,
 		PI * 0.5, PI * 0.5, PI * 0.5, PI * 0.5,
-		-PI * 0.5, -PI * 0.5, -PI * 0.5, -PI * 0.5
+		-PI * 0.5, -PI * 0.5, -PI * 0.5, -PI * 0.5,
+		-PI * 0.5, -PI * 0.5
 	]
 
 	for index: int in range(arrow_sites.size()):
@@ -178,6 +184,32 @@ func _create_wayfinding() -> void:
 	_add_billboard(Vector3(-15.5, 4.5, -24.0), 0.0, Vector2(2.8, 1.3), _sale_material, 2.5)
 	_add_billboard(Vector3(-4.0, 3.5, 24.0), PI, Vector2(2.8, 1.3), _sale_material, 1.5)
 	_add_billboard(Vector3(8.0, 6.0, -24.0), 0.0, Vector2(2.8, 1.3), _department_material, 4.0)
+
+
+func _create_entry_and_finish_dressing() -> void:
+	for side: float in [-1.0, 1.0]:
+		_add_box_visual(
+			self,
+			Vector3(-35.25, 0.04, 29.0 + side * 3.25),
+			Vector3(10.1, 0.08, 0.12),
+			_wood_material
+		)
+
+	_add_billboard(
+		Vector3(-34.0, 3.1, 29.0),
+		PI * 0.5,
+		Vector2(3.3, 1.2),
+		_welcome_material
+	)
+
+	var finish_runner := MeshInstance3D.new()
+	finish_runner.name = "FinishRunner"
+	var runner_mesh := PlaneMesh.new()
+	runner_mesh.size = Vector2(4.0, 5.0)
+	finish_runner.mesh = runner_mesh
+	finish_runner.material_override = _rug_material
+	finish_runner.position = Vector3(24.0, 5.035, 37.0)
+	add_child(finish_runner)
 
 
 func _create_floor_wear_and_rugs() -> void:
@@ -457,11 +489,22 @@ func _add_visual_box(
 	mesh.size = size
 	var instance := MeshInstance3D.new()
 	instance.mesh = mesh
-	instance.material_override = material
+	if material != null:
+		instance.material_override = material
 	instance.position = position
 	instance.rotation = rotation
 	parent.add_child(instance)
 	return instance
+
+
+func _add_box_visual(
+	parent: Node3D,
+	position: Vector3,
+	size: Vector3,
+	material: Material,
+	rotation: Vector3 = Vector3.ZERO
+) -> MeshInstance3D:
+	return _add_visual_box(parent, position, size, material, rotation)
 
 
 func _add_cylinder_prop(
@@ -541,6 +584,14 @@ func _add_image_material(
 	return material
 
 
+func _image_material(
+	texture: Texture2D,
+	tint: Color,
+	use_alpha: bool = false
+) -> StandardMaterial3D:
+	return _add_image_material(texture, tint, use_alpha)
+
+
 func _toon_material(
 	color: Color,
 	texture: Texture2D,
@@ -549,7 +600,8 @@ func _toon_material(
 	var material := ShaderMaterial.new()
 	material.shader = TOON_SHADER
 	material.set_shader_parameter("albedo_color", color)
-	material.set_shader_parameter("albedo_texture", texture)
 	material.set_shader_parameter("use_albedo_texture", texture != null)
 	material.set_shader_parameter("texture_scale", texture_scale)
+	if texture != null:
+		material.set_shader_parameter("albedo_texture", texture)
 	return material

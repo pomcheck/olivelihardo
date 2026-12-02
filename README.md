@@ -20,3 +20,7 @@ feel. The game also includes an angled follow camera, cel-shaded materials, a
 procedural player, death/respawn effects, and procedural sound effects. The
 soundtrack alternates between the Goat Simulator and Spider-Man tracks, then
 repeats continuously.
+
+Enter through the west-side welcome gate and follow the floor arrows. Checkpoint
+flags turn green when activated; taking a hit returns you to the latest flag
+and resets the attacking furniture.

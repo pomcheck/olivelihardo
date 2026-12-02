@@ -49,6 +49,9 @@ var _turn_lean: float = 0.0
 func _ready() -> void:
 	add_to_group("player")
 	_spawn_position = global_position
+	_checkpoint_position = _spawn_position
+	_checkpoint_name = "Start"
+	_has_checkpoint = true
 	health = max_health
 	_facing_yaw = visual_root.rotation.y
 	var source_shape: CapsuleShape3D = player_collision.shape as CapsuleShape3D
@@ -144,20 +147,26 @@ func take_damage(amount: int) -> void:
 
 
 func set_checkpoint(checkpoint_position: Vector3, checkpoint_name: String) -> void:
-	if _has_checkpoint and _checkpoint_name == checkpoint_name:
-		return
+	if not _has_checkpoint or _checkpoint_name != checkpoint_name:
+		_checkpoint_position = checkpoint_position
+		_checkpoint_name = checkpoint_name
+		_has_checkpoint = true
+		checkpoint_reached.emit(_checkpoint_name)
 
-	_checkpoint_position = checkpoint_position
-	_checkpoint_name = checkpoint_name
-	_has_checkpoint = true
-	checkpoint_reached.emit(_checkpoint_name)
+	for checkpoint: Node in get_tree().get_nodes_in_group("checkpoints"):
+		if checkpoint.has_method("set_active"):
+			checkpoint.call("set_active", checkpoint.get("checkpoint_name") == _checkpoint_name)
 
 
 func respawn_at_checkpoint() -> void:
 	global_position = _checkpoint_position if _has_checkpoint else _spawn_position
+	reset_physics_interpolation()
 	velocity = Vector3.ZERO
 	health = max_health
 	_respawning = false
+	for enemy: Node in get_tree().get_nodes_in_group("furniture_enemies"):
+		if enemy.has_method("reset_to_sleeping"):
+			enemy.call("reset_to_sleeping")
 	health_changed.emit(health, max_health)
 	respawned.emit(_checkpoint_name)
 	SoundManager.play_sfx(&"respawn")

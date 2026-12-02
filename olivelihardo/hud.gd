@@ -29,14 +29,8 @@ func _ready() -> void:
 		_player.connect("death_count_changed", Callable(self, "_on_death_count_changed"))
 		_player.connect("death_started", Callable(self, "_play_death_sequence"))
 		_on_death_count_changed(int(_player.get("death_count")))
-	if get_tree().has_meta(&"restart_after_death"):
-		get_tree().remove_meta(&"restart_after_death")
-		_has_started = true
-		_menu_overlay.visible = false
-		get_tree().paused = false
-	else:
-		_show_menu(true)
-		get_tree().paused = true
+	_show_menu(true)
+	get_tree().paused = true
 
 
 func _build_interface() -> void:
@@ -138,19 +132,18 @@ func _play_death_sequence() -> void:
 	fade_out.tween_property(_death_fade, "color:a", 1.0, 0.4)
 	await fade_out.finished
 
-	get_tree().set_meta(&"restart_after_death", true)
 	get_tree().paused = false
-	var reload_error: Error = get_tree().reload_current_scene()
-	if reload_error != OK:
-		get_tree().remove_meta(&"restart_after_death")
-		push_error("HUD: Die Szene konnte nach dem Tod nicht neu geladen werden (%s)." % error_string(reload_error))
-		if _player != null and _player.has_method("respawn_at_checkpoint"):
-			_player.call("respawn_at_checkpoint")
-		var recovery_tween: Tween = create_tween()
-		recovery_tween.tween_property(_death_fade, "color:a", 0.0, 0.4)
-		await recovery_tween.finished
+	if _player == null or not _player.has_method("respawn_at_checkpoint"):
+		push_error("HUD: Player is missing respawn_at_checkpoint().")
 		_death_fade.visible = false
 		_death_sequence_active = false
+		return
+	_player.call("respawn_at_checkpoint")
+	var fade_in: Tween = create_tween()
+	fade_in.tween_property(_death_fade, "color:a", 0.0, 0.4)
+	await fade_in.finished
+	_death_fade.visible = false
+	_death_sequence_active = false
 
 
 func _hide_death_flash() -> void:
