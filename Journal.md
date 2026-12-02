@@ -132,3 +132,11 @@ Vorgeschlagener Commit: `fix: restore angled showroom camera textures and toon m
 Der Spawn liegt jetzt direkt vor der ersten Rampe; ein deutliches Willkommensportal, Pfeilmarkierungen und Abteilungsschilder machen den Einstieg klar. Alle vier Rampen sind deutlich länger und flacher; die höher gelegenen Plattformen sind an den Rampenöffnungen passend ausgespart, damit keine Bodenkollision den Aufstieg blockiert. Seitliche Leitplanken schützen vor dem Herunterfallen. Zusätzliche Wohnzimmervignetten mit Sesseln, Beistelltischen, Pflanzen, Stehlampen und Preisschildern, gemusterte Teppiche, Bodenabrieb sowie abwechslungsreichere Fliesen machen die fünf Abteilungen stärker wie ein Möbelhaus.
 
 Vorgeschlagener Commit: `fix: make showroom ramps traversable and add retail dressing`
+
+## 02-12-2026 - Komplett neues Möbelhaus-Level
+
+Die alte Map (fünf Längsbahnen) wurde vollständig durch ein prozedural aufgebautes Möbelhaus ersetzt (`level_kit.gd` → `level_props.gd` → `level_templates.gd` → `showroom_level.gd`). Die 64 x 105 m grosse Halle hat hohe Aussenwände und fünf Terrassen (0/2/4/6/8 m) als Abteilungen: Wohnen, Küche & Essen, Schlafen, Büro & Kinder, Lager & Kasse. Treppen und Rampen verbinden die Ebenen; ihre Kollision ist ein konvexer Keil exakt unter der Stufennase (kein Hängenbleiben), Seitenwangen und Geländer sind ebenfalls exakte Kollisionskörper. Hohe Lagerregale bilden ein Zickzack-Labyrinth; der Weg ist als gelber Kundenpfad mit Bodenpfeilen markiert. Alle sichtbaren Teile werden pro Raumabschnitt zu einem Mesh zusammengefasst (Vertexfarben im Toon-Shader), jedes Möbelstück hat eigene `CollisionShape3D`-Knoten. Die Kamera sieht nie durch die Aussenwände: der Südrand ist durch eine Pflanzkasten-Absperrung 8 m vom begehbaren Bereich getrennt, seitlich verdecken die Wände nichts.
+
+Dazu: 11 Checkpoints entlang des Weges, ein Notausgang mit `exit_zone.gd` (Sieg-Bildschirm und Highscore im HUD), zur Laufzeit gebackenes Navigationsmesh für die Gegner und viel mehr Deko (Sofas, Betten, Küchen, Büros, Kinderwelt, Bistro, Kassen, Regale, Lampen, Bilder, Fenster, Banner, Preisschilder).
+
+Vorgeschlagener Commit: `feat: rebuild the level as a five-terrace furniture store`

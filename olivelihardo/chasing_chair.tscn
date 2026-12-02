@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=42 format=3]
 
 [ext_resource type="Script" path="res://chasing_chair.gd" id="1_script"]
 [ext_resource type="Texture2D" path="res://textures/upholstery_weave.svg" id="2_fabric"]
@@ -11,91 +11,336 @@ uv1_scale = Vector3(4, 4, 4)
 roughness = 0.95
 diffuse_mode = 3
 
+[sub_resource type="StandardMaterial3D" id="SeatDarkMaterial"]
+albedo_color = Color(0.05, 0.15, 0.42, 1)
+albedo_texture = ExtResource("2_fabric")
+uv1_scale = Vector3(4, 4, 4)
+roughness = 0.95
+diffuse_mode = 3
+
 [sub_resource type="StandardMaterial3D" id="FrameMaterial"]
 albedo_color = Color(0.12, 0.14, 0.17, 1)
 metallic = 0.55
+roughness = 0.95
 diffuse_mode = 3
 
-[sub_resource type="StandardMaterial3D" id="WoodMaterial"]
-albedo_color = Color(0.62, 0.43, 0.25, 1)
-albedo_texture = ExtResource("3_wood")
-uv1_scale = Vector3(2, 2, 2)
-roughness = 0.58
+[sub_resource type="StandardMaterial3D" id="ChromeMaterial"]
+albedo_color = Color(0.62, 0.66, 0.72, 1)
+metallic = 0.7
+roughness = 0.4
 diffuse_mode = 3
 
-[sub_resource type="BoxMesh" id="SeatMesh"]
-material = SubResource("SeatMaterial")
-size = Vector3(0.9, 0.18, 0.85)
+[sub_resource type="StandardMaterial3D" id="RubberMaterial"]
+albedo_color = Color(0.04, 0.04, 0.05, 1)
+roughness = 0.95
+diffuse_mode = 3
 
-[sub_resource type="BoxMesh" id="BackMesh"]
-material = SubResource("SeatMaterial")
-size = Vector3(0.9, 0.9, 0.16)
+[sub_resource type="CapsuleShape3D" id="Capsule1"]
+radius = 0.5
+height = 1.4
 
-[sub_resource type="CylinderMesh" id="LegMesh"]
+[sub_resource type="BoxMesh" id="BoxMesh2"]
+material = SubResource("SeatMaterial")
+size = Vector3(0.9, 0.16, 0.85)
+
+[sub_resource type="BoxMesh" id="BoxMesh3"]
 material = SubResource("FrameMaterial")
+size = Vector3(0.5, 0.1, 0.5)
+
+[sub_resource type="BoxMesh" id="BoxMesh4"]
+material = SubResource("SeatMaterial")
+size = Vector3(0.9, 0.85, 0.14)
+
+[sub_resource type="BoxMesh" id="BoxMesh5"]
+material = SubResource("SeatDarkMaterial")
+size = Vector3(0.7, 0.28, 0.06)
+
+[sub_resource type="BoxMesh" id="BoxMesh6"]
+material = SubResource("SeatDarkMaterial")
+size = Vector3(0.5, 0.2, 0.12)
+
+[sub_resource type="BoxMesh" id="BoxMesh7"]
+material = SubResource("FrameMaterial")
+size = Vector3(0.08, 0.45, 0.06)
+
+[sub_resource type="BoxMesh" id="BoxMesh8"]
+material = SubResource("FrameMaterial")
+size = Vector3(0.06, 0.32, 0.08)
+
+[sub_resource type="BoxMesh" id="BoxMesh9"]
+material = SubResource("RubberMaterial")
+size = Vector3(0.12, 0.07, 0.5)
+
+[sub_resource type="BoxMesh" id="BoxMesh10"]
+material = SubResource("FrameMaterial")
+size = Vector3(0.06, 0.32, 0.08)
+
+[sub_resource type="BoxMesh" id="BoxMesh11"]
+material = SubResource("RubberMaterial")
+size = Vector3(0.12, 0.07, 0.5)
+
+[sub_resource type="CylinderMesh" id="CylMesh12"]
+material = SubResource("ChromeMaterial")
 top_radius = 0.045
 bottom_radius = 0.045
-height = 0.55
+height = 0.36
+radial_segments = 16
+rings = 1
 
-[sub_resource type="CapsuleShape3D" id="BodyShape"]
-radius = 0.55
-height = 1.45
+[sub_resource type="CylinderMesh" id="CylMesh13"]
+material = SubResource("FrameMaterial")
+top_radius = 0.1
+bottom_radius = 0.1
+height = 0.08
+radial_segments = 16
+rings = 1
 
-[sub_resource type="SphereShape3D" id="TouchShape"]
-radius = 0.8
+[sub_resource type="BoxMesh" id="BoxMesh14"]
+material = SubResource("FrameMaterial")
+size = Vector3(0.07, 0.05, 0.56)
+
+[sub_resource type="SphereMesh" id="SphMesh15"]
+material = SubResource("RubberMaterial")
+radius = 0.075
+height = 0.15
+radial_segments = 16
+rings = 8
+
+[sub_resource type="BoxMesh" id="BoxMesh16"]
+material = SubResource("FrameMaterial")
+size = Vector3(0.07, 0.05, 0.56)
+
+[sub_resource type="SphereMesh" id="SphMesh17"]
+material = SubResource("RubberMaterial")
+radius = 0.075
+height = 0.15
+radial_segments = 16
+rings = 8
+
+[sub_resource type="BoxMesh" id="BoxMesh18"]
+material = SubResource("FrameMaterial")
+size = Vector3(0.07, 0.05, 0.56)
+
+[sub_resource type="SphereMesh" id="SphMesh19"]
+material = SubResource("RubberMaterial")
+radius = 0.075
+height = 0.15
+radial_segments = 16
+rings = 8
+
+[sub_resource type="BoxMesh" id="BoxMesh20"]
+material = SubResource("FrameMaterial")
+size = Vector3(0.07, 0.05, 0.56)
+
+[sub_resource type="SphereMesh" id="SphMesh21"]
+material = SubResource("RubberMaterial")
+radius = 0.075
+height = 0.15
+radial_segments = 16
+rings = 8
+
+[sub_resource type="BoxMesh" id="BoxMesh22"]
+material = SubResource("FrameMaterial")
+size = Vector3(0.07, 0.05, 0.56)
+
+[sub_resource type="SphereMesh" id="SphMesh23"]
+material = SubResource("RubberMaterial")
+radius = 0.075
+height = 0.15
+radial_segments = 16
+rings = 8
+
+[sub_resource type="StandardMaterial3D" id="EyeWhite"]
+albedo_color = Color(0.97, 0.97, 0.94, 1)
+roughness = 0.5
+diffuse_mode = 3
+
+[sub_resource type="StandardMaterial3D" id="EyeBlack"]
+albedo_color = Color(0.04, 0.03, 0.05, 1)
+roughness = 0.5
+diffuse_mode = 3
+
+[sub_resource type="StandardMaterial3D" id="EyeBrow"]
+albedo_color = Color(0.12, 0.05, 0.04, 1)
+roughness = 0.8
+diffuse_mode = 3
+
+[sub_resource type="SphereMesh" id="SphMesh24"]
+material = SubResource("EyeWhite")
+radius = 0.1
+height = 0.2
+radial_segments = 16
+rings = 8
+
+[sub_resource type="SphereMesh" id="SphMesh25"]
+material = SubResource("EyeBlack")
+radius = 0.05
+height = 0.1
+radial_segments = 16
+rings = 8
+
+[sub_resource type="BoxMesh" id="BoxMesh26"]
+material = SubResource("EyeBrow")
+size = Vector3(0.23, 0.045, 0.07)
+
+[sub_resource type="SphereMesh" id="SphMesh27"]
+material = SubResource("EyeWhite")
+radius = 0.1
+height = 0.2
+radial_segments = 16
+rings = 8
+
+[sub_resource type="SphereMesh" id="SphMesh28"]
+material = SubResource("EyeBlack")
+radius = 0.05
+height = 0.1
+radial_segments = 16
+rings = 8
+
+[sub_resource type="BoxMesh" id="BoxMesh29"]
+material = SubResource("EyeBrow")
+size = Vector3(0.23, 0.045, 0.07)
+
+[sub_resource type="SphereShape3D" id="Sphere30"]
+radius = 0.85
 
 [node name="ChasingChair" type="CharacterBody3D"]
 collision_layer = 2
 collision_mask = 1
 script = ExtResource("1_script")
 move_speed = 5.0
+detection_radius = 6.5
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
-position = Vector3(0, 0.72, 0)
-shape = SubResource("BodyShape")
+position = Vector3(0, 0.71, 0)
+shape = SubResource("Capsule1")
 
 [node name="VisualRoot" type="Node3D" parent="."]
 
 [node name="Seat" type="MeshInstance3D" parent="VisualRoot"]
 position = Vector3(0, 0.62, 0)
-mesh = SubResource("SeatMesh")
+mesh = SubResource("BoxMesh2")
+
+[node name="SeatUnder" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0, 0.5, 0)
+mesh = SubResource("BoxMesh3")
 
 [node name="Backrest" type="MeshInstance3D" parent="VisualRoot"]
-position = Vector3(0, 1.08, -0.34)
-mesh = SubResource("BackMesh")
+position = Vector3(0, 1.1, 0.37)
+rotation = Vector3(-0.08, 0, 0)
+mesh = SubResource("BoxMesh4")
 
-[node name="BackrestButtonLeft" type="MeshInstance3D" parent="VisualRoot"]
-position = Vector3(-0.2, 1.08, -0.245)
-scale = Vector3(0.07, 0.07, 0.025)
-mesh = SubResource("SeatMesh")
-material_override = SubResource("WoodMaterial")
+[node name="LumbarPad" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0, 0.95, 0.285)
+rotation = Vector3(-0.08, 0, 0)
+mesh = SubResource("BoxMesh5")
 
-[node name="BackrestButtonRight" type="MeshInstance3D" parent="VisualRoot"]
-position = Vector3(0.2, 1.08, -0.245)
-scale = Vector3(0.07, 0.07, 0.025)
-mesh = SubResource("SeatMesh")
-material_override = SubResource("WoodMaterial")
+[node name="Headrest" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0, 1.58, 0.43)
+rotation = Vector3(-0.08, 0, 0)
+mesh = SubResource("BoxMesh6")
 
-[node name="CentralPost" type="MeshInstance3D" parent="VisualRoot"]
-position = Vector3(0, 0.3, 0)
-scale = Vector3(0.5, 0.55, 0.5)
-mesh = SubResource("LegMesh")
+[node name="BackrestSpine" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0, 0.82, 0.42)
+mesh = SubResource("BoxMesh7")
 
-[node name="FrontLeftWheelLeg" type="MeshInstance3D" parent="VisualRoot"]
-position = Vector3(-0.3, 0.26, 0.3)
-mesh = SubResource("LegMesh")
+[node name="ArmrestLeftPost" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(-0.5, 0.82, 0.12)
+mesh = SubResource("BoxMesh8")
 
-[node name="FrontRightWheelLeg" type="MeshInstance3D" parent="VisualRoot"]
-position = Vector3(0.3, 0.26, 0.3)
-mesh = SubResource("LegMesh")
+[node name="ArmrestLeftPad" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(-0.5, 1, 0)
+mesh = SubResource("BoxMesh9")
 
-[node name="BackLeftWheelLeg" type="MeshInstance3D" parent="VisualRoot"]
-position = Vector3(-0.3, 0.26, -0.3)
-mesh = SubResource("LegMesh")
+[node name="ArmrestRightPost" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0.5, 0.82, 0.12)
+mesh = SubResource("BoxMesh10")
 
-[node name="BackRightWheelLeg" type="MeshInstance3D" parent="VisualRoot"]
-position = Vector3(0.3, 0.26, -0.3)
-mesh = SubResource("LegMesh")
+[node name="ArmrestRightPad" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0.5, 1, 0)
+mesh = SubResource("BoxMesh11")
+
+[node name="GasLift" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0, 0.34, 0)
+mesh = SubResource("CylMesh12")
+
+[node name="BaseHub" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0, 0.2, 0)
+mesh = SubResource("CylMesh13")
+
+[node name="BaseArm0" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0, 0.2, 0.28)
+rotation = Vector3(0, 0, 0)
+mesh = SubResource("BoxMesh14")
+
+[node name="Caster0" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0, 0.1, 0.56)
+mesh = SubResource("SphMesh15")
+
+[node name="BaseArm1" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0.2663, 0.2, 0.0865)
+rotation = Vector3(0, 1.2566, 0)
+mesh = SubResource("BoxMesh16")
+
+[node name="Caster1" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0.5326, 0.1, 0.173)
+mesh = SubResource("SphMesh17")
+
+[node name="BaseArm2" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0.1646, 0.2, -0.2265)
+rotation = Vector3(0, 2.5133, 0)
+mesh = SubResource("BoxMesh18")
+
+[node name="Caster2" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0.3292, 0.1, -0.453)
+mesh = SubResource("SphMesh19")
+
+[node name="BaseArm3" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(-0.1646, 0.2, -0.2265)
+rotation = Vector3(0, 3.7699, 0)
+mesh = SubResource("BoxMesh20")
+
+[node name="Caster3" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(-0.3292, 0.1, -0.453)
+mesh = SubResource("SphMesh21")
+
+[node name="BaseArm4" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(-0.2663, 0.2, 0.0865)
+rotation = Vector3(0, 5.0265, 0)
+mesh = SubResource("BoxMesh22")
+
+[node name="Caster4" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(-0.5326, 0.1, 0.173)
+mesh = SubResource("SphMesh23")
+
+[node name="Eyes" type="Node3D" parent="VisualRoot"]
+position = Vector3(0, 1.22, 0.27)
+
+[node name="EyeL" type="MeshInstance3D" parent="VisualRoot/Eyes"]
+position = Vector3(-0.2, 0, 0)
+mesh = SubResource("SphMesh24")
+
+[node name="PupilL" type="MeshInstance3D" parent="VisualRoot/Eyes"]
+position = Vector3(-0.184, -0.01, -0.078)
+mesh = SubResource("SphMesh25")
+
+[node name="BrowL" type="MeshInstance3D" parent="VisualRoot/Eyes"]
+position = Vector3(-0.2, 0.12, -0.02)
+rotation = Vector3(0, 0, 0.45)
+mesh = SubResource("BoxMesh26")
+
+[node name="EyeR" type="MeshInstance3D" parent="VisualRoot/Eyes"]
+position = Vector3(0.2, 0, 0)
+mesh = SubResource("SphMesh27")
+
+[node name="PupilR" type="MeshInstance3D" parent="VisualRoot/Eyes"]
+position = Vector3(0.184, -0.01, -0.078)
+mesh = SubResource("SphMesh28")
+
+[node name="BrowR" type="MeshInstance3D" parent="VisualRoot/Eyes"]
+position = Vector3(0.2, 0.12, -0.02)
+rotation = Vector3(0, 0, -0.45)
+mesh = SubResource("BoxMesh29")
 
 [node name="TouchArea" type="Area3D" parent="."]
 collision_layer = 0
@@ -103,4 +348,4 @@ collision_mask = 1
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="TouchArea"]
 position = Vector3(0, 0.7, 0)
-shape = SubResource("TouchShape")
+shape = SubResource("Sphere30")

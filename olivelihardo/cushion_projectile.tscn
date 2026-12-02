@@ -1,0 +1,49 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://cushion_projectile.gd" id="1_script"]
+[ext_resource type="Texture2D" path="res://textures/upholstery_weave.svg" id="2_fabric"]
+
+[sub_resource type="StandardMaterial3D" id="CushionMaterial"]
+albedo_color = Color(0.92, 0.45, 0.55, 1)
+albedo_texture = ExtResource("2_fabric")
+uv1_scale = Vector3(3, 3, 3)
+roughness = 0.95
+
+[sub_resource type="StandardMaterial3D" id="ButtonMaterial"]
+albedo_color = Color(0.98, 0.9, 0.55, 1)
+roughness = 0.6
+
+[sub_resource type="BoxMesh" id="CushionMesh"]
+material = SubResource("CushionMaterial")
+size = Vector3(0.62, 0.2, 0.5)
+
+[sub_resource type="SphereMesh" id="ButtonMesh"]
+material = SubResource("ButtonMaterial")
+radius = 0.07
+height = 0.14
+radial_segments = 8
+rings = 4
+
+[sub_resource type="SphereShape3D" id="HitShape"]
+radius = 0.35
+
+[node name="CushionProjectile" type="Area3D"]
+collision_layer = 0
+collision_mask = 1
+script = ExtResource("1_script")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("HitShape")
+
+[node name="Visual" type="Node3D" parent="."]
+
+[node name="Cushion" type="MeshInstance3D" parent="Visual"]
+mesh = SubResource("CushionMesh")
+
+[node name="ButtonTop" type="MeshInstance3D" parent="Visual"]
+position = Vector3(0, 0.11, 0)
+mesh = SubResource("ButtonMesh")
+
+[node name="ButtonBottom" type="MeshInstance3D" parent="Visual"]
+position = Vector3(0, -0.11, 0)
+mesh = SubResource("ButtonMesh")

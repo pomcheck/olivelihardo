@@ -16,6 +16,7 @@ var _has_started: bool = false
 var _death_sequence_active: bool = false
 var _camera_rest_position: Vector3 = Vector3.ZERO
 var _camera_shake_active: bool = false
+var _finished: bool = false
 
 
 func _ready() -> void:
@@ -31,6 +32,7 @@ func _ready() -> void:
 		_on_death_count_changed(int(_player.get("death_count")))
 	_show_menu(true)
 	get_tree().paused = true
+	_connect_exit_zone.call_deferred()
 
 
 func _build_interface() -> void:
@@ -267,6 +269,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not event is InputEventKey:
 		return
 	var key_event: InputEventKey = event
+	if _finished:
+		return
 	if key_event.keycode == KEY_ESCAPE and key_event.pressed and not key_event.echo:
 		if _emote_overlay.visible:
 			_close_emote_wheel()
@@ -297,7 +301,7 @@ func _show_menu(is_start_menu: bool) -> void:
 	_restart_button.visible = not is_start_menu
 	if is_start_menu:
 		_menu_title.text = "FURNITURE HATES YOU"
-		_menu_subtitle.text = "A quiet trip through the showroom. Probably.\n\nWASD: MOVE    SPACE: JUMP\nSHIFT: SNEAK    F: EMOTES    ESC: PAUSE"
+		_menu_subtitle.text = "Climb through five floors of living rooms, kitchens and bedrooms to the emergency exit. The furniture is watching.\n\nWASD: MOVE    SPACE: JUMP\nSHIFT: SNEAK (quieter!)    F: EMOTES    ESC: PAUSE"
 	else:
 		_menu_title.text = "SHOWROOM PAUSED"
 		_menu_subtitle.text = "Everything is frozen. Take a breather.\n\nWASD: MOVE    SPACE: JUMP\nSHIFT: SNEAK    F: EMOTES    ESC: RESUME"
@@ -341,3 +345,36 @@ func _close_emote_wheel() -> void:
 
 func _on_death_count_changed(new_death_count: int) -> void:
 	_death_count_label.text = "DEATHS  %02d" % new_death_count
+
+
+func _connect_exit_zone() -> void:
+	var exit_zone: Node = get_tree().get_first_node_in_group("exit_zone")
+	if exit_zone != null:
+		exit_zone.connect("reached", Callable(self, "_on_exit_reached"))
+
+
+func _on_exit_reached(_body: Node3D) -> void:
+	if _player == null or _finished:
+		return
+	_finished = true
+	var run_time: float = float(_player.get("survival_time"))
+	var deaths: int = int(_player.get("death_count"))
+	var final_score: int = maxi(6000 - int(run_time) * 10 - deaths * 250, 0)
+	DatabaseManager.save_score("Spieler", final_score, run_time)
+	_player.call("game_over")
+	SoundManager.play_sfx(&"respawn")
+	_menu_overlay.visible = true
+	_start_button.visible = false
+	_resume_button.visible = false
+	_restart_button.visible = true
+	_menu_title.text = "EMERGENCY EXIT REACHED!"
+	var lines: PackedStringArray = PackedStringArray([
+		"You escaped the showroom.",
+		"Time: %d:%02d    Deaths: %d    Score: %d" % [int(run_time) / 60, int(run_time) % 60, deaths, final_score],
+		"",
+		"TOP SCORES",
+	])
+	for entry: Variant in DatabaseManager.get_top_scores(5):
+		var row: Dictionary = entry as Dictionary
+		lines.append("%s  -  %d" % [str(row.get("player_name", "?")), int(row.get("score", 0))])
+	_menu_subtitle.text = "\n".join(lines)

@@ -11,16 +11,16 @@ course, avoid animated furniture, and climb through five raised showroom lanes.
 - **F** — open the emote wheel; point at an emote and release
 - **Esc** — pause or resume
 
-The showroom uses wood, woven upholstery, and varied ceramic tile textures.
-It features five terrace heights from 0 m to 5 m, long shallow collidable ramps
-with guardrails, a marked start gate, and floor arrows through the winding route.
-Furniture vignettes, patterned rugs, price tags, promotional signs, plants,
-lamps, and scattered floor wear give each department a more lived-in showroom
-feel. The game also includes an angled follow camera, cel-shaded materials, a
-procedural player, death/respawn effects, and procedural sound effects. The
-soundtrack alternates between the Goat Simulator and Spider-Man tracks, then
-repeats continuously.
+The showroom is a 64 x 105 m hall with tall outer walls and five stepped terraces
+(0, 2, 4, 6 and 8 m) themed as departments: living, kitchen & dining, bedrooms,
+office & kids, and warehouse & checkout. Stairs and ramps (with exact wedge colliders and
+handrails) connect the terraces, tall storage shelves split every floor into a zig-zag
+labyrinth, and a yellow customer path with floor arrows leads to the emergency exit.
+Rugs, sofas, beds, kitchens, desks, bookcases, lamps, plants, price tags, banners and
+windows give each department a furniture-store feel.
 
-Enter through the west-side welcome gate and follow the floor arrows. Checkpoint
-flags turn green when activated; taking a hit returns you to the latest flag
-and resets the attacking furniture.
+Furniture enemies hide among identical-looking showroom pieces. They see (line of sight),
+hear (sneaking with Left Shift is quieter), path-find around shelves and give up when they
+lose you. Checkpoint flags turn green when activated; taking a hit returns you to the
+latest flag and resets the attacking furniture. Reach the green emergency exit on the
+top floor to win.

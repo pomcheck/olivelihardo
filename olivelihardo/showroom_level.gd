@@ -1,0 +1,824 @@
+extends "res://level_templates.gd"
+## Das Möbelhaus: fünf Terrassen (0/2/4/6/8 m) in einer 64 x 105 m grossen Halle mit hohen Aussenwänden.
+## Treppen und Rampen verbinden die Ebenen, hohe Lagerregale bilden ein Zickzack-Labyrinth, dazwischen
+## stehen thematische Möbelwelten. Gegner tarnen sich als Ausstellungsstücke.
+
+signal navigation_ready
+
+const CHECKPOINT_SCRIPT: Script = preload("res://checkpoint.gd")
+const EXIT_SCRIPT: Script = preload("res://exit_zone.gd")
+const ARROW_TEXTURE: Texture2D = preload("res://textures/direction_arrow.svg")
+const WELCOME_TEXTURE: Texture2D = preload("res://textures/store_welcome.svg")
+const SALE_TEXTURE: Texture2D = preload("res://textures/store_sale.svg")
+
+const ENEMY_SCENES: Dictionary = {
+	&"chair": "res://chasing_chair.tscn",
+	&"armchair": "res://flying_armchair.tscn",
+	&"sofa": "res://expanding_sofa.tscn",
+	&"stool": "res://spinning_stool.tscn",
+	&"folding": "res://folding_trap_chair.tscn",
+	&"mortar": "res://cushion_mortar_sofa.tscn",
+	&"recliner": "res://teleporting_recliner.tscn",
+}
+
+const HALF_WIDTH: float = 32.0
+const SOUTH_EDGE: float = 20.0
+const NORTH_EDGE: float = -84.0
+const WALL_THICKNESS: float = 1.0
+const WALL_TOP: float = 16.0
+const SLAB_BOTTOM: float = -2.0
+const BARRIER_Z: float = 12.9
+const SHELF_HEIGHT: float = 3.4
+const CONNECTION_X: float = 27.5
+const CONNECTION_WIDTH: float = 5.0
+const STEP_RISE_TARGET: float = 0.2
+const EXIT_X: float = 26.0
+const DOOR_WIDTH: float = 3.4
+
+## y = Bodenhöhe, south/north = Z-Grenzen, link = Verbindung zum nächsten Band.
+const BANDS: Array[Dictionary] = [
+	{"name": "Wohnen", "y": 0.0, "south": 20.0, "north": -12.0, "color": Color(0.2, 0.5, 0.5), "tex": 2,
+		"tint": Color(0.86, 0.8, 0.7), "subtitle": "Ebene 1 - Sofas, Sessel & Lampen"},
+	{"name": "Küche & Essen", "y": 2.0, "south": -12.0, "north": -30.0, "color": Color(0.93, 0.72, 0.22), "tex": 2,
+		"tint": Color(0.72, 0.84, 0.84), "subtitle": "Ebene 2 - Kochen, Essen, Geniessen"},
+	{"name": "Schlafen", "y": 4.0, "south": -30.0, "north": -48.0, "color": Color(0.5, 0.3, 0.46), "tex": 1,
+		"tint": Color(0.9, 0.82, 0.75), "subtitle": "Ebene 3 - Betten, Schränke & Ruhe"},
+	{"name": "Büro & Kinder", "y": 6.0, "south": -48.0, "north": -66.0, "color": Color(0.89, 0.4, 0.28), "tex": 2,
+		"tint": Color(0.68, 0.76, 0.9), "subtitle": "Ebene 4 - Arbeiten & Spielen"},
+	{"name": "Lager & Kasse", "y": 8.0, "south": -66.0, "north": -84.0, "color": Color(0.15, 0.27, 0.46), "tex": 0,
+		"tint": Color(0.5, 0.5, 0.52), "subtitle": "Ebene 5 - Selbstbedienung & Notausgang"},
+]
+
+## Verbindungen nach oben: [Band, Foot-Z, Top-Z, ist_Treppe, X-Mitte]
+const LINKS: Array[Dictionary] = [
+	{"from": 0, "foot": -8.0, "top": -12.0, "stairs": true, "x": 27.5},
+	{"from": 1, "foot": -20.0, "top": -30.0, "stairs": false, "x": -27.5},
+	{"from": 2, "foot": -44.0, "top": -48.0, "stairs": true, "x": 27.5},
+	{"from": 3, "foot": -56.0, "top": -66.0, "stairs": false, "x": -27.5},
+]
+
+## Lagerregal-Trennwände: [Band, X, Z-Anfang, Z-Ende]. Die Lücken wechseln Nord/Süd (Zickzack-Weg).
+const DIVIDERS: Array[Dictionary] = [
+	{"band": 0, "x": -16.0, "a": -12.0, "b": 1.5},
+	{"band": 0, "x": 0.0, "a": 12.5, "b": -1.5},
+	{"band": 0, "x": 16.0, "a": -12.0, "b": 1.5},
+	{"band": 1, "x": 16.0, "a": -30.0, "b": -19.0},
+	{"band": 1, "x": 0.0, "a": -12.3, "b": -23.0},
+	{"band": 1, "x": -16.0, "a": -30.0, "b": -19.0},
+	{"band": 2, "x": -16.0, "a": -30.3, "b": -41.0},
+	{"band": 2, "x": 0.0, "a": -48.0, "b": -37.0},
+	{"band": 2, "x": 16.0, "a": -30.3, "b": -41.0},
+	{"band": 3, "x": 16.0, "a": -66.0, "b": -55.0},
+	{"band": 3, "x": 0.0, "a": -48.3, "b": -59.0},
+	{"band": 3, "x": -16.0, "a": -66.0, "b": -55.0},
+	{"band": 4, "x": -16.0, "a": -66.3, "b": -77.0},
+	{"band": 4, "x": 0.0, "a": -84.0, "b": -73.0},
+	{"band": 4, "x": 16.0, "a": -66.3, "b": -77.0},
+]
+
+## Der Kundenweg als Polylinie (x, z) je Band; Verbindungen (Treppen/Rampen) liegen dazwischen.
+const ROUTES: Array = [
+	[Vector2(-29.5, 6.0), Vector2(-13.5, 6.0), Vector2(-13.5, -8.5), Vector2(2.0, -8.5), Vector2(2.0, 6.0), Vector2(27.5, 6.0), Vector2(27.5, -8.0)],
+	[Vector2(27.5, -12.0), Vector2(27.5, -15.5), Vector2(13.5, -15.5), Vector2(13.5, -27.0), Vector2(-2.0, -27.0), Vector2(-2.0, -15.5), Vector2(-27.5, -15.5), Vector2(-27.5, -20.0)],
+	[Vector2(-27.5, -30.0), Vector2(-27.5, -45.5), Vector2(-13.5, -45.5), Vector2(-13.5, -33.5), Vector2(2.0, -33.5), Vector2(2.0, -45.5), Vector2(21.5, -45.5), Vector2(21.5, -41.0), Vector2(27.5, -41.0), Vector2(27.5, -44.0)],
+	[Vector2(27.5, -48.0), Vector2(27.5, -51.5), Vector2(13.5, -51.5), Vector2(13.5, -63.0), Vector2(-2.0, -63.0), Vector2(-2.0, -51.5), Vector2(-27.5, -51.5), Vector2(-27.5, -56.0)],
+	[Vector2(-27.5, -66.0), Vector2(-27.5, -81.5), Vector2(-13.5, -81.5), Vector2(-13.5, -69.5), Vector2(2.0, -69.5), Vector2(2.0, -81.5), Vector2(26.0, -81.5), Vector2(26.0, -86.0)],
+]
+
+## Checkpoints: [Name, Band, x, z]
+const CHECKPOINTS: Array[Dictionary] = [
+	{"name": "Eingang", "band": 0, "x": -29.5, "z": 6.0},
+	{"name": "Wohnwelt", "band": 0, "x": 2.0, "z": 0.0},
+	{"name": "Küchenetage", "band": 1, "x": 27.5, "z": -15.5},
+	{"name": "Esszimmer", "band": 1, "x": -2.0, "z": -21.0},
+	{"name": "Schlafetage", "band": 2, "x": -27.5, "z": -34.0},
+	{"name": "Schlafzimmer", "band": 2, "x": 2.0, "z": -39.0},
+	{"name": "Büroetage", "band": 3, "x": 27.5, "z": -51.5},
+	{"name": "Kinderwelt", "band": 3, "x": -2.0, "z": -57.0},
+	{"name": "Lagerhalle", "band": 4, "x": -27.5, "z": -70.0},
+	{"name": "Kassenzone", "band": 4, "x": 2.0, "z": -75.0},
+	{"name": "Notausgang", "band": 4, "x": 21.5, "z": -81.5},
+]
+
+var route_points: Array[Vector3] = []
+var enemy_nodes: Array[Node3D] = []
+var nav_region: NavigationRegion3D
+var nav_ready: bool = false
+
+
+func _ready() -> void:
+	rng.seed = 20241104
+	init_kit()
+	_build_slabs()
+	_build_outer_walls()
+	_build_connections()
+	_build_edge_railings()
+	_build_dividers()
+	_build_wall_decor()
+	_dress_wohnen()
+	_dress_kueche()
+	_dress_schlafen()
+	_dress_buero()
+	_dress_lager()
+	_dress_outer_walls()
+	_scatter_filler()
+	_build_gate_and_exit()
+	_build_route_markings()
+	_build_checkpoints()
+	flush_batches()
+	_bake_navigation()
+	_spawn_enemies()
+
+
+func _physics_process(_delta: float) -> void:
+	var player: Node3D = get_tree().get_first_node_in_group("player") as Node3D
+	if player != null and player.global_position.y < -4.0 and player.has_method("take_damage"):
+		player.call("take_damage", 1)
+
+
+# ---------------------------------------------------------------- Struktur
+
+func band_y(band: int) -> float:
+	return BANDS[band]["y"] as float
+
+
+func _band_color(band: int) -> Color:
+	return BANDS[band]["color"] as Color
+
+
+func _build_slabs() -> void:
+	for index: int in range(BANDS.size()):
+		var band: Dictionary = BANDS[index]
+		var top: float = band["y"]
+		var south: float = band["south"]
+		var north: float = band["north"]
+		var depth: float = south - north
+		var height: float = top - SLAB_BOTTOM
+		var center: Vector3 = Vector3(0.0, SLAB_BOTTOM + height * 0.5, (south + north) * 0.5)
+		begin_prop("Floor_%s" % band["name"], center)
+		col_box(Vector3.ZERO, Vector3(HALF_WIDTH * 2.0, height, depth))
+		add_box(Vector3.ZERO, Vector3(HALF_WIDTH * 2.0, height, depth), band["tint"] as Color, band["tex"] as int)
+		end_prop()
+		# Terrassenkante: farbiger Streifen an der sichtbaren Stirnseite der Stufe (ausser an den Zugängen).
+		if index > 0:
+			for segment: Vector2 in _edge_segments(index):
+				var trim_width: float = segment.y - segment.x
+				add_box(
+					Vector3((segment.x + segment.y) * 0.5, top - 0.2, south + 0.05),
+					Vector3(trim_width, 0.4, 0.12),
+					_band_color(index)
+				)
+				add_box(
+					Vector3((segment.x + segment.y) * 0.5, top - 0.55, south + 0.04),
+					Vector3(trim_width, 0.08, 0.1),
+					C_WHITE
+				)
+	# Pflanzkasten-Absperrung gegen den Südrand (Kamera-Rand: dahinter nur niedrige Deko).
+	begin_prop("SouthBarrier", Vector3(0.0, 0.0, BARRIER_Z))
+	col_box(Vector3(0.0, 0.55, 0.0), Vector3(HALF_WIDTH * 2.0, 1.1, 0.8))
+	end_prop()
+	var cursor: float = -HALF_WIDTH + 1.5
+	while cursor < HALF_WIDTH - 1.0:
+		add_box(Vector3(cursor, 0.4, BARRIER_Z), Vector3(2.6, 0.8, 0.8), C_WOOD, Tex.WOOD)
+		add_box(Vector3(cursor, 0.82, BARRIER_Z), Vector3(2.4, 0.06, 0.64), Color(0.28, 0.2, 0.14))
+		add_sphere(Vector3(cursor - 0.5, 1.0, BARRIER_Z), Vector3(0.6, 0.32, 0.4), C_LEAF, Tex.NONE, 3, 7)
+		add_sphere(Vector3(cursor + 0.6, 1.0, BARRIER_Z), Vector3(0.5, 0.3, 0.38), C_LEAF_LIGHT, Tex.NONE, 3, 7)
+		cursor += 2.7
+	# Wareneingang hinter der Absperrung: nur niedrige Deko, rein optisch + Kollision.
+	for pile_index: int in range(7):
+		var pile_x: float = -27.0 + pile_index * 9.2 + rng.randf_range(-1.0, 1.0)
+		prop_box_pile(Vector3(pile_x, 0.0, rng.randf_range(15.0, 18.0)), rng.randf_range(-0.3, 0.3), 3, 2)
+	for pallet_index: int in range(5):
+		prop_pallet(Vector3(-24.0 + pallet_index * 12.0, 0.0, 15.0 + rng.randf_range(0.0, 3.0)), rng.randf_range(-0.4, 0.4), 0.5)
+	for cart_index: int in range(4):
+		prop_cart(Vector3(-28.0 + cart_index * 18.0, 0.0, 14.2), rng.randf_range(-0.2, 0.2))
+
+
+func _edge_segments(band: int) -> Array[Vector2]:
+	## X-Abschnitte der Südkante eines Bandes, ohne den Zugang der Verbindung darunter.
+	var link: Dictionary = LINKS[band - 1]
+	var gap_start: float = (link["x"] as float) - CONNECTION_WIDTH * 0.5 - 0.3
+	var gap_end: float = (link["x"] as float) + CONNECTION_WIDTH * 0.5 + 0.3
+	var segments: Array[Vector2] = []
+	if gap_start > -HALF_WIDTH:
+		segments.append(Vector2(-HALF_WIDTH, gap_start))
+	if gap_end < HALF_WIDTH:
+		segments.append(Vector2(gap_end, HALF_WIDTH))
+	return segments
+
+
+func _build_outer_walls() -> void:
+	var wall_height: float = WALL_TOP - SLAB_BOTTOM
+	var wall_center_y: float = SLAB_BOTTOM + wall_height * 0.5
+	var long_depth: float = SOUTH_EDGE + 1.0 - (NORTH_EDGE - 1.0)
+	var mid_z: float = (SOUTH_EDGE + 1.0 + NORTH_EDGE - 1.0) * 0.5
+	solid_box("WestWall", Vector3(-HALF_WIDTH - WALL_THICKNESS * 0.5, wall_center_y, mid_z), Vector3(WALL_THICKNESS, wall_height, long_depth), C_WALL)
+	solid_box("EastWall", Vector3(HALF_WIDTH + WALL_THICKNESS * 0.5, wall_center_y, mid_z), Vector3(WALL_THICKNESS, wall_height, long_depth), C_WALL)
+	solid_box("SouthWall", Vector3(0.0, wall_center_y, SOUTH_EDGE + WALL_THICKNESS * 0.5), Vector3(HALF_WIDTH * 2.0 + WALL_THICKNESS * 2.0, wall_height, WALL_THICKNESS), C_WALL)
+	# Nordwand mit Notausgang-Öffnung.
+	var wall_z: float = NORTH_EDGE - WALL_THICKNESS * 0.5
+	var door_left: float = EXIT_X - DOOR_WIDTH * 0.5
+	var door_right: float = EXIT_X + DOOR_WIDTH * 0.5
+	var left_width: float = door_left - (-HALF_WIDTH - WALL_THICKNESS)
+	solid_box("NorthWallWest", Vector3((-HALF_WIDTH - WALL_THICKNESS + door_left) * 0.5, wall_center_y, wall_z), Vector3(left_width, wall_height, WALL_THICKNESS), C_WALL)
+	var right_width: float = (HALF_WIDTH + WALL_THICKNESS) - door_right
+	solid_box("NorthWallEast", Vector3((door_right + HALF_WIDTH + WALL_THICKNESS) * 0.5, wall_center_y, wall_z), Vector3(right_width, wall_height, WALL_THICKNESS), C_WALL)
+	var door_top: float = band_y(4) + 2.8
+	solid_box("NorthWallLintel", Vector3(EXIT_X, (door_top + WALL_TOP) * 0.5, wall_z), Vector3(DOOR_WIDTH, WALL_TOP - door_top, WALL_THICKNESS), C_WALL)
+	# Wandverkleidung: Holzsockel + farbiger Streifen je Ebene an Ost-, West-, Süd- und Nordwand.
+	for index: int in range(BANDS.size()):
+		var band: Dictionary = BANDS[index]
+		var floor_y: float = band["y"]
+		var z_a: float = band["south"] if index > 0 else SOUTH_EDGE
+		var z_b: float = band["north"] if index < BANDS.size() - 1 else NORTH_EDGE
+		var z_mid: float = (z_a + z_b) * 0.5
+		var z_len: float = z_a - z_b
+		for side: float in [-1.0, 1.0]:
+			var face_x: float = side * (HALF_WIDTH - 0.04)
+			add_box(Vector3(face_x, floor_y + 0.6, z_mid), Vector3(0.1, 1.2, z_len), C_WOOD, Tex.WOOD)
+			add_box(Vector3(face_x, floor_y + 3.2, z_mid), Vector3(0.1, 0.45, z_len), band["color"] as Color)
+			add_box(Vector3(face_x, floor_y + 1.25, z_mid), Vector3(0.14, 0.08, z_len), C_WHITE)
+	add_box(Vector3(0.0, 0.6, SOUTH_EDGE - 0.04), Vector3(HALF_WIDTH * 2.0, 1.2, 0.1), C_WOOD, Tex.WOOD)
+	add_box(Vector3(0.0, 3.2, SOUTH_EDGE - 0.04), Vector3(HALF_WIDTH * 2.0, 0.45, 0.1), _band_color(0))
+	var north_floor: float = band_y(4)
+	add_box(Vector3((-HALF_WIDTH + door_left) * 0.5, north_floor + 0.6, NORTH_EDGE + 0.04), Vector3(door_left + HALF_WIDTH, 1.2, 0.1), C_WOOD, Tex.WOOD)
+	add_box(Vector3((door_right + HALF_WIDTH) * 0.5, north_floor + 0.6, NORTH_EDGE + 0.04), Vector3(HALF_WIDTH - door_right, 1.2, 0.1), C_WOOD, Tex.WOOD)
+	add_box(Vector3((-HALF_WIDTH + door_left) * 0.5, north_floor + 3.2, NORTH_EDGE + 0.04), Vector3(door_left + HALF_WIDTH, 0.45, 0.1), _band_color(4))
+	add_box(Vector3((door_right + HALF_WIDTH) * 0.5, north_floor + 3.2, NORTH_EDGE + 0.04), Vector3(HALF_WIDTH - door_right, 0.45, 0.1), _band_color(4))
+
+
+func _build_connections() -> void:
+	for link: Dictionary in LINKS:
+		var from_band: int = link["from"]
+		var y_foot: float = band_y(from_band)
+		var y_top: float = band_y(from_band + 1)
+		var x_center: float = link["x"]
+		var foot: float = link["foot"]
+		var top: float = link["top"]
+		if link["stairs"] as bool:
+			_build_slope("Stairs_%d" % from_band, x_center, foot, top, y_foot, y_top, 10)
+		else:
+			_build_slope("Ramp_%d" % from_band, x_center, foot, top, y_foot, y_top, 0)
+
+
+## Treppe (steps > 0) oder Rampe (steps == 0): ein glatter konvexer Kollisionskeil unter der
+## Nasenlinie der Stufen -> kein Hängenbleiben, die Stufen sind rein optisch.
+func _build_slope(
+	prop_name: String,
+	x_center: float,
+	z_foot: float,
+	z_top: float,
+	y_foot: float,
+	y_top: float,
+	steps: int
+) -> void:
+	var x0: float = x_center - CONNECTION_WIDTH * 0.5
+	var x1: float = x_center + CONNECTION_WIDTH * 0.5
+	begin_prop(prop_name, Vector3.ZERO)
+	var wedge: PackedVector2Array = PackedVector2Array([
+		Vector2(z_foot, y_foot), Vector2(z_top, y_top), Vector2(z_top, y_foot - 0.6), Vector2(z_foot, y_foot - 0.6),
+	])
+	col_prism(wedge, x0, x1)
+	if steps > 0:
+		var dz: float = (z_top - z_foot) / float(steps)
+		var rise: float = (y_top - y_foot) / float(steps)
+		for step: int in range(steps):
+			var tread_top: float = y_foot + (float(step) + 0.5) * rise
+			var z_a: float = z_foot + dz * float(step)
+			var z_b: float = z_a + dz
+			var base: float = y_foot - 0.1
+			add_box(
+				Vector3(x_center, (tread_top + base) * 0.5, (z_a + z_b) * 0.5),
+				Vector3(CONNECTION_WIDTH, tread_top - base, absf(dz)),
+				C_WOOD_LIGHT,
+				Tex.WOOD
+			)
+			add_box(
+				Vector3(x_center, tread_top + 0.01, z_a - signf(dz) * 0.0 + dz * 0.05),
+				Vector3(CONNECTION_WIDTH, 0.03, 0.07),
+				C_MUSTARD
+			)
+	else:
+		add_prism(
+			PackedVector2Array([
+				Vector2(z_foot, y_foot), Vector2(z_top, y_top), Vector2(z_top, y_foot - 0.1), Vector2(z_foot, y_foot - 0.1),
+			]),
+			x0, x1, C_WOOD_LIGHT, Tex.WOOD
+		)
+		var slope_tilt: float = atan2(y_top - y_foot, z_foot - z_top)
+		var run_length: float = absf(z_top - z_foot)
+		var strip_count: int = int(run_length / 1.6)
+		for strip: int in range(strip_count):
+			var t: float = (float(strip) + 0.5) / float(strip_count)
+			var strip_z: float = lerpf(z_foot, z_top, t)
+			var strip_y: float = lerpf(y_foot, y_top, t) + 0.02
+			add_box(Vector3(x_center, strip_y, strip_z), Vector3(CONNECTION_WIDTH - 0.5, 0.025, 0.14), C_MUSTARD, Tex.NONE, 0.0, Vector3(slope_tilt, 0.0, 0.0))
+	# Seitenwangen mit Handlauf: ebenfalls exakte Keile.
+	for side: float in [-1.0, 1.0]:
+		var wall_x0: float = x0 - 0.3 if side < 0.0 else x1
+		var wall_x1: float = x0 if side < 0.0 else x1 + 0.3
+		var cheek: PackedVector2Array = PackedVector2Array([
+			Vector2(z_foot, y_foot - 0.1), Vector2(z_foot, y_foot + 1.0), Vector2(z_top, y_top + 1.0), Vector2(z_top, y_foot - 0.1),
+		])
+		col_prism(cheek, wall_x0, wall_x1)
+		add_prism(cheek, wall_x0, wall_x1, C_WHITE)
+		var handrail: PackedVector2Array = PackedVector2Array([
+			Vector2(z_foot, y_foot + 1.0), Vector2(z_foot, y_foot + 1.08), Vector2(z_top, y_top + 1.08), Vector2(z_top, y_top + 1.0),
+		])
+		add_prism(handrail, wall_x0 - 0.04, wall_x1 + 0.04, C_MUSTARD)
+	end_prop()
+
+
+func _build_edge_railings() -> void:
+	## Geländer an der Südkante jeder Terrasse (ausser am Zugang), damit niemand hinunterfällt.
+	for index: int in range(1, BANDS.size()):
+		var south: float = (BANDS[index]["south"] as float) - 0.15
+		var top: float = band_y(index)
+		for segment: Vector2 in _edge_segments(index):
+			var length: float = segment.y - segment.x
+			begin_prop("Railing_%d" % index, Vector3((segment.x + segment.y) * 0.5, top, south))
+			col_box(Vector3(0.0, 0.5, 0.0), Vector3(length, 1.0, 0.1))
+			add_box(Vector3(0.0, 1.0, 0.0), Vector3(length, 0.07, 0.12), C_WOOD_DARK)
+			add_box(Vector3(0.0, 0.65, 0.0), Vector3(length, 0.04, 0.05), C_METAL)
+			add_box(Vector3(0.0, 0.3, 0.0), Vector3(length, 0.04, 0.05), C_METAL)
+			var post_count: int = int(length / 1.5) + 1
+			for post: int in range(post_count):
+				var post_x: float = -length * 0.5 + length * float(post) / float(maxi(post_count - 1, 1))
+				add_box(Vector3(post_x, 0.5, 0.0), Vector3(0.07, 1.0, 0.07), C_WOOD_DARK)
+			end_prop()
+
+
+func _build_dividers() -> void:
+	for divider: Dictionary in DIVIDERS:
+		var band: int = divider["band"]
+		var x: float = divider["x"]
+		var z_a: float = divider["a"]
+		var z_b: float = divider["b"]
+		var z_mid: float = (z_a + z_b) * 0.5
+		var length: float = absf(z_a - z_b)
+		var floor_y: float = band_y(band)
+		var style: int = [3, 3, 2, 1, 0][band]
+		if band == 4:
+			prop_pallet_rack(Vector3(x, floor_y, z_mid), PI * 0.5, length, 4.2)
+		else:
+			prop_shelf_run(Vector3(x - 0.25, floor_y, z_mid), PI * 0.5, length, SHELF_HEIGHT, style, 0.5)
+			prop_shelf_run(Vector3(x + 0.25, floor_y, z_mid), -PI * 0.5, length, SHELF_HEIGHT, (style + 1) % 4, 0.5)
+		# Farbige Endstütze mit Abteilungsschild am freien Ende der Trennwand.
+		var free_end: float = z_b
+		var cap_dir: float = signf(z_b - z_a)
+		solid_box("DividerCap", Vector3(x, floor_y + SHELF_HEIGHT * 0.5, free_end + cap_dir * 0.35), Vector3(1.2, SHELF_HEIGHT, 0.7), _band_color(band))
+		_add_divider_sign(band, x, floor_y, free_end + cap_dir * 0.75)
+
+
+func _add_divider_sign(band: int, x: float, floor_y: float, z: float) -> void:
+	## Pfeil-Schild an der Stirnseite der Trennwand (zeigt zum Durchgang).
+	var title: String = "▶ %s" % (BANDS[band]["name"] as String)
+	begin_decor(Vector3(x, floor_y + SHELF_HEIGHT + 0.4, z), 0.0)
+	add_box(Vector3.ZERO, Vector3(2.0, 0.7, 0.08), _band_color(band).darkened(0.1))
+	add_label(title, Vector3(0.0, 0.0, -0.06), PI, 0.006, C_WHITE, C_CHARCOAL, 70)
+	add_label(title, Vector3(0.0, 0.0, 0.06), 0.0, 0.006, C_WHITE, C_CHARCOAL, 70)
+	end_prop()
+
+
+func _build_wall_decor() -> void:
+	# Fenster, Poster und Banner an den Aussenwänden.
+	for index: int in range(BANDS.size()):
+		var band: Dictionary = BANDS[index]
+		var floor_y: float = band["y"]
+		var z_a: float = band["south"] if index > 0 else 12.0
+		var z_b: float = band["north"] if index < BANDS.size() - 1 else NORTH_EDGE
+		var count: int = int(absf(z_a - z_b) / 9.0)
+		for window_index: int in range(count):
+			var z: float = z_a - (float(window_index) + 0.5) * (z_a - z_b) / float(count)
+			prop_window(Vector3(-HALF_WIDTH + 0.02, floor_y + 5.2, z), -PI * 0.5, Vector2(1.6, 1.8))
+			prop_window(Vector3(HALF_WIDTH - 0.02, floor_y + 5.2, z), PI * 0.5, Vector2(1.6, 1.8))
+		var poster_z: float = (z_a + z_b) * 0.5
+		prop_sale_poster(Vector3(-HALF_WIDTH + 0.04, floor_y + 2.1, poster_z + 3.2), -PI * 0.5, "-30%", C_CORAL)
+		prop_sale_poster(Vector3(HALF_WIDTH - 0.04, floor_y + 2.1, poster_z - 3.2), PI * 0.5, "SALE", C_TEAL)
+		prop_wall_banner(
+			Vector3(-HALF_WIDTH + 0.05, floor_y + 7.0, poster_z),
+			-PI * 0.5,
+			Vector2(7.0, 1.8),
+			band["color"] as Color,
+			band["name"] as String,
+			band["subtitle"] as String
+		)
+		prop_wall_banner(
+			Vector3(HALF_WIDTH - 0.05, floor_y + 7.0, poster_z),
+			PI * 0.5,
+			Vector2(7.0, 1.8),
+			band["color"] as Color,
+			band["name"] as String,
+			band["subtitle"] as String
+		)
+	# Banner an den Stufenkanten: weisen den Weg zur nächsten Abteilung.
+	for index: int in range(1, BANDS.size()):
+		var riser_y: float = band_y(index) - 1.0
+		var riser_z: float = (BANDS[index]["south"] as float) + 0.07
+		for banner_x: float in [-12.0, 4.0, 20.0]:
+			var link_x: float = LINKS[index - 1]["x"] as float
+			if absf(banner_x - link_x) < 7.0:
+				continue
+			prop_wall_banner(
+				Vector3(banner_x, riser_y, riser_z),
+				PI,
+				Vector2(5.4, 1.1),
+				_band_color(index),
+				"▲ %s" % (BANDS[index]["name"] as String),
+				""
+			)
+	# Südwand-Poster über der Absperrung (nur sichtbar von weitem).
+	prop_wall_banner(Vector3(0.0, 6.0, SOUTH_EDGE - 0.05), 0.0, Vector2(14.0, 2.6), C_NAVY, "FURNITURE & HOME", "Willkommen im grössten Möbelhaus der Stadt")
+
+
+# ---------------------------------------------------------------- Ebene 1: Wohnen
+
+func _dress_wohnen() -> void:
+	var y: float = band_y(0)
+	tpl_living(Vector3(-23.0, y, -8.5), PI, {}, 0)
+	tpl_sofa_row(Vector3(-24.5, y, 10.2), 0.0, {})
+	# Eingangsbereich: Wagen, Pflanzen, Kassenwagen
+	prop_cart(Vector3(-30.6, y, 1.0), PI * 0.5)
+	prop_cart(Vector3(-30.6, y, 2.1), PI * 0.5)
+	prop_cart(Vector3(-30.6, y, 10.4), PI * 0.5)
+	prop_plant(Vector3(-30.7, y, -3.0), 1.4, C_TEAL)
+	prop_plant(Vector3(-30.7, y, 4.0), 1.1, C_MUSTARD)
+	prop_plant(Vector3(-30.7, y, 9.0), 1.1, C_CORAL)
+	prop_sign_pylon(Vector3(-18.0, y, 3.2), 0.0, "WOHNEN ▶", C_TEAL)
+	# Raum B
+	tpl_tv_lounge(Vector3(-6.5, y, -1.0), PI, {})
+	tpl_living(Vector3(-6.5, y, 5.4), PI, {"armchair": &"armchair"}, 3)
+	tpl_lamp_gallery(Vector3(-6.5, y, 9.6), 0.0)
+	# Raum C
+	tpl_living(Vector3(9.8, y, -8.4), PI, {}, 2)
+	tpl_tv_lounge(Vector3(9.8, y, -0.2), PI, {})
+	tpl_lamp_gallery(Vector3(9.8, y, 9.8), 0.0)
+	# Raum D
+	tpl_living(Vector3(20.6, y, -8.4), PI, {"sofa": &"sofa"}, 1)
+	tpl_sofa_row(Vector3(24.0, y, 10.2), 0.0, {})
+	tpl_folding_chair_rack(Vector3(29.0, y, 1.0), PI * 0.5, {"chair_2": &"folding"})
+	prop_plant(Vector3(19.5, y, 0.5), 1.2, C_CORAL)
+	prop_plant(Vector3(22.5, y, 1.4), 0.9, C_TEAL)
+	prop_floor_lamp(Vector3(18.5, y, 2.6), C_SKY)
+
+
+# ---------------------------------------------------------------- Ebene 2: Küche & Essen
+
+func _dress_kueche() -> void:
+	var y: float = band_y(1)
+	# Raum D
+	tpl_kitchen_bar(Vector3(24.0, y, -26.6), PI, {"stool_c": &"stool"})
+	tpl_dining(Vector3(21.5, y, -21.6), 0.0, {"chair_b": &"folding"})
+	tpl_dining(Vector3(28.6, y, -21.6), 0.0, {})
+	# Raum C
+	tpl_dining(Vector3(6.5, y, -21.0), 0.0, {"chair_a": &"folding", "chair_f": &"folding"})
+	prop_kitchen_run(Vector3(7.0, y, -29.55), PI, 10.0, C_TEAL.lightened(0.15), true)
+	# Raum B
+	tpl_kitchen_bar(Vector3(-9.0, y, -26.6), PI, {"stool_a": &"stool", "stool_c": &"stool"})
+	tpl_dining(Vector3(-9.0, y, -20.2), 0.0, {})
+	# Raum A
+	tpl_dining(Vector3(-21.0, y, -22.3), 0.0, {"chair_c": &"folding"})
+	tpl_kitchen_bar(Vector3(-20.3, y, -26.6), PI, {})
+	prop_plant(Vector3(-17.8, y, -18.0), 1.2, C_MUSTARD)
+	prop_sign_pylon(Vector3(20.0, y, -17.5), 0.0, "KÜCHE & ESSEN", C_MUSTARD.darkened(0.15))
+	for planter_x: float in [-26.0, -10.0, 4.0, 18.0]:
+		prop_planter_barrier(Vector3(planter_x, y, -13.2), 0.0, 3.0)
+
+
+# ---------------------------------------------------------------- Ebene 3: Schlafen
+
+func _dress_schlafen() -> void:
+	var y: float = band_y(2)
+	# Raum A
+	tpl_bedroom(Vector3(-21.0, y, -40.5), PI, {"armchair": &"armchair"}, 0)
+	tpl_bath(Vector3(-21.0, y, -34.5), PI)
+	for wardrobe_z: float in [-33.5, -36.0, -38.5, -41.0]:
+		prop_wardrobe(Vector3(-31.2, y, wardrobe_z), -PI * 0.5, 2.0, 2.4, C_WHITE)
+	# Raum B
+	tpl_bedroom(Vector3(-7.5, y, -44.4), PI, {}, 2)
+	tpl_kids(Vector3(-7.0, y, -37.8), PI, {"chair_a": &"folding"})
+	# Raum C
+	tpl_bedroom(Vector3(9.5, y, -40.5), PI, {"recliner": &"recliner"}, 4)
+	tpl_office(Vector3(9.5, y, -34.3), PI, {})
+	# Raum D
+	tpl_bedroom(Vector3(23.5, y, -36.5), PI, {"recliner": &"recliner"}, 1)
+	prop_plant(Vector3(30.0, y, -33.0), 1.3, C_CORAL)
+	prop_sign_pylon(Vector3(-24.0, y, -32.5), 0.0, "SCHLAFEN", C_PLUM)
+
+
+# ---------------------------------------------------------------- Ebene 4: Büro & Kinder
+
+func _dress_buero() -> void:
+	var y: float = band_y(3)
+	# Raum D (Nord)
+	tpl_office(Vector3(21.5, y, -62.8), PI, {"chair_a": &"chair", "chair_b": &"chair"})
+	tpl_office(Vector3(28.4, y, -62.8), PI, {})
+	tpl_conference(Vector3(24.0, y, -57.4), 0.0, {"chair_a": &"chair"})
+	# Raum C
+	tpl_kids(Vector3(6.5, y, -57.8), PI, {"chair_a": &"folding", "chair_b": &"folding"})
+	# Raum B
+	tpl_office(Vector3(-8.0, y, -62.8), PI, {"chair_b": &"chair"})
+	tpl_conference(Vector3(-8.5, y, -57.4), 0.0, {"chair_c": &"chair", "chair_a": &"chair"})
+	# Raum A
+	tpl_office(Vector3(-21.0, y, -62.8), PI, {})
+	tpl_living(Vector3(-20.7, y, -57.3), PI, {"sofa": &"mortar"}, 4)
+	prop_sign_pylon(Vector3(20.0, y, -53.0), 0.0, "BÜRO & KINDER", C_CORAL)
+
+
+# ---------------------------------------------------------------- Ebene 5: Lager, Bistro, Kasse
+
+func _dress_lager() -> void:
+	var y: float = band_y(4)
+	# Raum A + B: Lagergänge mit Palettenregalen
+	tpl_storage_aisle(Vector3(-21.0, y, -77.0), PI, 7.0)
+	tpl_storage_aisle(Vector3(-7.0, y, -77.5), PI, 9.0)
+	tpl_storage_aisle(Vector3(-21.0, y, -71.5), 0.0, 7.0)
+	prop_box_pile(Vector3(-7.0, y, -72.5), 0.2, 3, 3)
+	# Raum C: Bistro
+	tpl_bistro(Vector3(9.8, y, -76.4), PI, {"stool_c": &"stool", "chair_0_1": &"folding", "chair_1_2": &"folding"})
+	tpl_sofa_row(Vector3(9.8, y, -69.4), PI, {"sofa_1": &"mortar"})
+	# Raum D: Kassen, Regale, Notausgang
+	tpl_cashier(Vector3(23.0, y, -72.0), PI)
+	tpl_storage_aisle(Vector3(21.0, y, -76.8), PI, 6.0)
+	prop_plant(Vector3(30.5, y, -81.0), 1.5, C_CORAL)
+	prop_plant(Vector3(21.0, y, -83.0), 1.2, C_TEAL)
+	prop_sign_pylon(Vector3(18.0, y, -77.0), 0.0, "AUSGANG ▶", C_LEAF.darkened(0.1))
+
+
+func _spot_free(center: Vector2, half: Vector2, floor_y: float) -> bool:
+	for entry: Dictionary in colliders:
+		var bounds: AABB = entry["aabb"] as AABB
+		if (entry["name"] as String).begins_with("Floor_"):
+			continue
+		if bounds.position.y > floor_y + 2.6 or bounds.end.y < floor_y + 0.2:
+			continue
+		if center.x - half.x < bounds.end.x and center.x + half.x > bounds.position.x \
+				and center.y - half.y < bounds.end.z and center.y + half.y > bounds.position.z:
+			return false
+	return true
+
+
+func _dress_outer_walls() -> void:
+	## Möbel und Bilder entlang der Aussenwände, nur wo noch Platz ist.
+	for index: int in range(BANDS.size()):
+		var floor_y: float = band_y(index)
+		var z_start: float = (BANDS[index]["south"] as float) - 2.0 if index > 0 else 10.5
+		var z_end: float = (BANDS[index]["north"] as float) + 2.0 if index < BANDS.size() - 1 else NORTH_EDGE + 2.0
+		var z: float = z_start
+		while z > z_end:
+			for side: float in [-1.0, 1.0]:
+				var wall_x: float = side * (HALF_WIDTH - 0.45)
+				var yaw: float = -side * PI * 0.5
+				var roll: float = rng.randf()
+				var half: Vector2 = Vector2(0.3, 1.0)
+				if not _spot_free(Vector2(wall_x, z), half, floor_y):
+					continue
+				if roll < 0.3:
+					prop_bookcase(Vector3(wall_x, floor_y, z), yaw, 1.6, 2.1)
+				elif roll < 0.5:
+					prop_dresser(Vector3(wall_x, floor_y, z), yaw, 1.6)
+					prop_frame(Vector3(side * (HALF_WIDTH - 0.06), floor_y + 1.9, z), yaw, Vector2(1.0, 0.8), _pick(FABRICS))
+				elif roll < 0.65:
+					prop_plant(Vector3(wall_x, floor_y, z), 1.3, _pick(FABRICS))
+				elif roll < 0.85:
+					prop_wardrobe(Vector3(wall_x, floor_y, z), yaw, 1.6, 2.2, _pick(FABRICS).lightened(0.4))
+				else:
+					prop_floor_lamp(Vector3(wall_x, floor_y, z), _pick(FABRICS))
+			z -= 3.4
+
+
+func _route_distance(point: Vector2, band: int) -> float:
+	var polyline: Array = ROUTES[band]
+	var best: float = INF
+	for index: int in range(polyline.size() - 1):
+		var a: Vector2 = polyline[index]
+		var b: Vector2 = polyline[index + 1]
+		var closest: Vector2 = Geometry2D.get_closest_point_to_segment(point, a, b)
+		best = minf(best, point.distance_to(closest))
+	return best
+
+
+func _scatter_filler() -> void:
+	## Füllt freie Flächen mit kleinen Möbeln, damit nichts leer wirkt (nie auf dem Kundenweg).
+	for index: int in range(BANDS.size()):
+		var floor_y: float = band_y(index)
+		var z_max: float = 11.0 if index == 0 else (BANDS[index]["south"] as float) - 2.0
+		var z_min: float = (BANDS[index]["north"] as float) + 1.5
+		var placed: int = 0
+		for _attempt: int in range(160):
+			if placed >= 26:
+				break
+			var spot: Vector2 = Vector2(rng.randf_range(-30.0, 30.0), rng.randf_range(z_min, z_max))
+			if _route_distance(spot, index) < 2.6:
+				continue
+			if not _spot_free(spot, Vector2(1.1, 1.1), floor_y):
+				continue
+			var too_close: bool = false
+			for request: Dictionary in enemy_requests:
+				var enemy_pos: Vector3 = request["position"] as Vector3
+				if Vector2(enemy_pos.x, enemy_pos.z).distance_to(spot) < 3.0 and absf(enemy_pos.y - floor_y) < 1.0:
+					too_close = true
+					break
+			if too_close:
+				continue
+			var pos: Vector3 = Vector3(spot.x, floor_y, spot.y)
+			var roll: float = rng.randf()
+			if roll < 0.28:
+				prop_plant(pos, rng.randf_range(0.9, 1.4), _pick(FABRICS))
+			elif roll < 0.48:
+				prop_floor_lamp(pos, _pick(FABRICS), rng.randf() < 0.3)
+			elif roll < 0.68:
+				prop_rug(pos, rng.randf_range(-0.4, 0.4), 2.2, 1.6, _pick(FABRICS).lightened(0.2), _pick(FABRICS))
+				prop_armchair(pos + Vector3(0.0, 0.0, 0.3), PI + rng.randf_range(-0.4, 0.4), _pick(FABRICS))
+			elif roll < 0.84:
+				prop_table(pos, rng.randf_range(0.0, PI), 1.1, 0.7, 0.45, C_WOOD_LIGHT)
+				prop_plant(pos + Vector3(0.0, 0.45, 0.0), 0.35, _pick(FABRICS))
+			else:
+				prop_box_pile(pos, rng.randf_range(-0.5, 0.5), 2, 2)
+			placed += 1
+
+
+# ---------------------------------------------------------------- Tor, Ausgang, Wegmarkierung
+
+func _build_gate_and_exit() -> void:
+	var gate_x: float = -26.6
+	begin_prop("StartGate", Vector3(gate_x, 0.0, 6.0))
+	col_box(Vector3(0.0, 1.6, -4.3), Vector3(0.5, 3.2, 0.5))
+	col_box(Vector3(0.0, 1.6, 4.3), Vector3(0.5, 3.2, 0.5))
+	add_box(Vector3(0.0, 1.6, -4.3), Vector3(0.5, 3.2, 0.5), C_WOOD, Tex.WOOD)
+	add_box(Vector3(0.0, 1.6, 4.3), Vector3(0.5, 3.2, 0.5), C_WOOD, Tex.WOOD)
+	add_box(Vector3(0.0, 3.45, 0.0), Vector3(0.6, 0.5, 9.4), C_MUSTARD)
+	add_box(Vector3(0.0, 3.45, 0.0), Vector3(0.64, 0.3, 9.0), C_NAVY)
+	end_prop()
+	begin_decor(Vector3(gate_x, 4.7, 6.0), 0.0)
+	add_box(Vector3.ZERO, Vector3(0.2, 1.7, 7.0), C_NAVY)
+	add_box(Vector3(0.0, 0.0, 0.0), Vector3(0.26, 1.5, 6.8), C_MUSTARD.darkened(0.1))
+	add_box(Vector3(0.0, 0.0, 0.0), Vector3(0.3, 1.3, 6.6), C_NAVY)
+	add_label("WILLKOMMEN", Vector3(0.2, 0.3, 0.0), PI * 0.5, 0.012, C_WHITE, C_NAVY.darkened(0.5), 100)
+	add_label("im Möbelhaus  -  folgt den Pfeilen!", Vector3(0.2, -0.3, 0.0), PI * 0.5, 0.0062, C_MUSTARD, C_NAVY.darkened(0.5), 80)
+	add_label("Notausgang: ganz oben", Vector3(-0.2, -0.1, 0.0), -PI * 0.5, 0.008, C_WHITE, C_NAVY.darkened(0.5), 80)
+	end_prop()
+	# Notausgang: Öffnung in der Nordwand mit Vorraum und Tageslicht.
+	var y: float = band_y(4)
+	var door_left: float = EXIT_X - DOOR_WIDTH * 0.5
+	var door_right: float = EXIT_X + DOOR_WIDTH * 0.5
+	var recess_z: float = NORTH_EDGE - WALL_THICKNESS - 1.5
+	solid_box("ExitHallFloor", Vector3(EXIT_X, y - 0.5, NORTH_EDGE - 2.25), Vector3(DOOR_WIDTH, 1.0, 4.5), C_WHITE)
+	solid_box("ExitHallWestWall", Vector3(door_left - 0.25, y + 2.0, recess_z), Vector3(0.5, 6.0, 3.0 + WALL_THICKNESS), C_WALL)
+	solid_box("ExitHallEastWall", Vector3(door_right + 0.25, y + 2.0, recess_z), Vector3(0.5, 6.0, 3.0 + WALL_THICKNESS), C_WALL)
+	solid_box("ExitHallBackWall", Vector3(EXIT_X, y + 2.0, NORTH_EDGE - WALL_THICKNESS - 3.25), Vector3(DOOR_WIDTH + 1.0, 6.0, 0.5), C_WALL)
+	begin_decor(Vector3(EXIT_X, y + 1.4, NORTH_EDGE - WALL_THICKNESS - 2.95), 0.0)
+	add_box(Vector3.ZERO, Vector3(DOOR_WIDTH - 0.2, 2.8, 0.05), Color(1.0, 0.98, 0.9), Tex.GLOW)
+	end_prop()
+	add_omni(Vector3(EXIT_X, y + 2.0, NORTH_EDGE - 1.5), Color(0.8, 1.0, 0.85), 8.0, 1.2)
+	begin_decor(Vector3(EXIT_X, y + 3.2, NORTH_EDGE + 0.1), 0.0)
+	add_box(Vector3.ZERO, Vector3(3.2, 0.7, 0.1), Color(0.1, 0.65, 0.3), Tex.GLOW)
+	end_prop()
+	add_label("NOTAUSGANG", Vector3(EXIT_X, y + 3.2, NORTH_EDGE + 0.2), 0.0, 0.0085, Color.WHITE, Color(0.0, 0.3, 0.1), 80)
+	add_label("→ EXIT", Vector3(EXIT_X, y + 2.65, NORTH_EDGE + 0.2), 0.0, 0.006, Color(0.7, 1.0, 0.75), Color(0.0, 0.3, 0.1), 70)
+	# Ausgangs-Trigger
+	var exit_area: Area3D = Area3D.new()
+	exit_area.name = "ExitZone"
+	exit_area.collision_layer = 0
+	exit_area.collision_mask = 1
+	exit_area.position = Vector3(EXIT_X, y + 1.2, NORTH_EDGE - 1.2)
+	exit_area.set_script(EXIT_SCRIPT)
+	var shape: BoxShape3D = BoxShape3D.new()
+	shape.size = Vector3(DOOR_WIDTH, 2.6, 2.4)
+	var shape_node: CollisionShape3D = CollisionShape3D.new()
+	shape_node.shape = shape
+	exit_area.add_child(shape_node)
+	add_child(exit_area)
+
+
+func _route_world_points() -> void:
+	route_points.clear()
+	for band_index: int in range(ROUTES.size()):
+		var floor_y: float = band_y(band_index)
+		var polyline: Array = ROUTES[band_index]
+		for point: Vector2 in polyline:
+			route_points.append(Vector3(point.x, floor_y, point.y))
+		if band_index < LINKS.size():
+			var link: Dictionary = LINKS[band_index]
+			route_points.append(Vector3(link["x"] as float, band_y(band_index + 1), link["top"] as float))
+
+
+func _build_route_markings() -> void:
+	_route_world_points()
+	var runner_color: Color = Color(0.99, 0.84, 0.5)
+	var edge_color: Color = Color(0.95, 0.62, 0.28)
+	for band_index: int in range(ROUTES.size()):
+		var floor_y: float = band_y(band_index)
+		var polyline: Array = ROUTES[band_index]
+		for index: int in range(polyline.size() - 1):
+			var a: Vector2 = polyline[index]
+			var b: Vector2 = polyline[index + 1]
+			var delta: Vector2 = b - a
+			var length: float = delta.length()
+			var yaw: float = atan2(-delta.y, delta.x)
+			var center: Vector3 = Vector3((a.x + b.x) * 0.5, floor_y + 0.012, (a.y + b.y) * 0.5)
+			add_box(center, Vector3(length + 2.0, 0.024, 2.0), edge_color, Tex.NONE, yaw)
+			add_box(center + Vector3(0.0, 0.006, 0.0), Vector3(length + 1.8, 0.024, 1.7), runner_color, Tex.NONE, yaw)
+			var arrow_count: int = int(length / 5.0)
+			for arrow: int in range(arrow_count):
+				var t: float = (float(arrow) + 0.5) / float(arrow_count)
+				var arrow_pos: Vector3 = Vector3(lerpf(a.x, b.x, t), floor_y + 0.04, lerpf(a.y, b.y, t))
+				add_floor_decal(ARROW_TEXTURE, arrow_pos, yaw, Vector2(1.5, 0.75), Color(0.85, 0.3, 0.15))
+	# Pfeile auf Treppen/Rampen
+	for link: Dictionary in LINKS:
+		var from_band: int = link["from"]
+		var foot_y: float = band_y(from_band)
+		var top_y: float = band_y(from_band + 1)
+		var foot: float = link["foot"]
+		var top: float = link["top"]
+		for step: int in range(2):
+			var t: float = (float(step) + 0.5) / 2.0
+			add_floor_decal(
+				ARROW_TEXTURE,
+				Vector3(link["x"] as float, lerpf(foot_y, top_y, t) + 0.07, lerpf(foot, top, t)),
+				PI * 0.5,
+				Vector2(1.5, 0.75),
+				Color(0.85, 0.3, 0.15)
+			)
+
+
+func _build_checkpoints() -> void:
+	for data: Dictionary in CHECKPOINTS:
+		var checkpoint: Area3D = Area3D.new()
+		checkpoint.name = "Checkpoint_%s" % (data["name"] as String)
+		checkpoint.collision_layer = 0
+		checkpoint.collision_mask = 1
+		checkpoint.position = Vector3(data["x"] as float, band_y(data["band"] as int), data["z"] as float)
+		checkpoint.set_script(CHECKPOINT_SCRIPT)
+		checkpoint.set("checkpoint_name", data["name"])
+		var shape: BoxShape3D = BoxShape3D.new()
+		shape.size = Vector3(5.0, 2.0, 5.0)
+		var shape_node: CollisionShape3D = CollisionShape3D.new()
+		shape_node.shape = shape
+		shape_node.position = Vector3(0.0, 1.0, 0.0)
+		checkpoint.add_child(shape_node)
+		add_child(checkpoint)
+
+
+# ---------------------------------------------------------------- Navigation & Gegner
+
+func _bake_navigation() -> void:
+	var nav_mesh: NavigationMesh = NavigationMesh.new()
+	nav_mesh.cell_size = 0.25
+	nav_mesh.cell_height = 0.25
+	nav_mesh.agent_height = 2.0
+	nav_mesh.agent_radius = 0.5
+	nav_mesh.agent_max_climb = 0.25
+	nav_mesh.agent_max_slope = 45.0
+	nav_mesh.region_min_size = 1.0
+	nav_mesh.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+	nav_mesh.geometry_collision_mask = 1
+	var source: NavigationMeshSourceGeometryData3D = NavigationMeshSourceGeometryData3D.new()
+	NavigationServer3D.parse_source_geometry_data(nav_mesh, source, self)
+	nav_region = NavigationRegion3D.new()
+	nav_region.name = "NavigationRegion"
+	add_child(nav_region)
+	NavigationServer3D.bake_from_source_geometry_data_async(nav_mesh, source, _on_navigation_baked.bind(nav_mesh))
+
+
+func _on_navigation_baked(nav_mesh: NavigationMesh) -> void:
+	nav_region.navigation_mesh = nav_mesh
+	nav_ready = true
+	navigation_ready.emit()
+
+
+func _spawn_enemies() -> void:
+	for request: Dictionary in enemy_requests:
+		var kind: StringName = request["kind"]
+		if not ENEMY_SCENES.has(kind):
+			push_warning("Unbekannter Gegnertyp: %s" % kind)
+			continue
+		var scene_path: String = ENEMY_SCENES[kind]
+		if not ResourceLoader.exists(scene_path):
+			push_warning("Gegner-Szene fehlt: %s" % scene_path)
+			continue
+		var scene: PackedScene = load(scene_path) as PackedScene
+		var enemy: Node3D = scene.instantiate() as Node3D
+		enemy.position = request["position"] as Vector3
+		enemy.rotation.y = request["yaw"] as float
+		var price: String = request["price"] as String
+		if price != "" and "price_tag_text" in enemy:
+			enemy.set("price_tag_text", price)
+		add_child(enemy)
+		enemy_nodes.append(enemy)
+
+
+## Für Tests/Debugging: Geometrie, Weg und Gegner als Daten.
+func debug_dump() -> Dictionary:
+	var boxes: Array = []
+	for entry: Dictionary in colliders:
+		var bounds: AABB = entry["aabb"] as AABB
+		boxes.append([entry["name"], bounds.position.x, bounds.position.y, bounds.position.z, bounds.size.x, bounds.size.y, bounds.size.z, entry["id"]])
+	var enemies: Array = []
+	for request: Dictionary in enemy_requests:
+		var pos: Vector3 = request["position"] as Vector3
+		enemies.append([str(request["kind"]), pos.x, pos.y, pos.z])
+	var route: Array = []
+	for point: Vector3 in route_points:
+		route.append([point.x, point.y, point.z])
+	return {"boxes": boxes, "enemies": enemies, "route": route}

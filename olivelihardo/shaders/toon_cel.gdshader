@@ -4,6 +4,7 @@ render_mode cull_back, depth_draw_opaque;
 uniform vec4 albedo_color : source_color = vec4(1.0);
 uniform sampler2D albedo_texture : source_color, filter_nearest, repeat_enable;
 uniform bool use_albedo_texture = false;
+uniform bool use_vertex_color = false;
 uniform vec2 texture_scale = vec2(1.0);
 uniform float shadow_threshold : hint_range(0.0, 1.0) = 0.28;
 uniform float highlight_threshold : hint_range(0.0, 1.0) = 0.72;
@@ -16,6 +17,13 @@ uniform float outline_strength : hint_range(0.0, 0.5) = 0.12;
 
 void fragment() {
 	vec4 base_color = albedo_color;
+	if (use_vertex_color) {
+		// Batched level meshes store sRGB colours per vertex.
+		vec3 srgb = COLOR.rgb;
+		vec3 linear_low = srgb / 12.92;
+		vec3 linear_high = pow((srgb + vec3(0.055)) / 1.055, vec3(2.4));
+		base_color.rgb *= mix(linear_high, linear_low, lessThan(srgb, vec3(0.04045)));
+	}
 	if (use_albedo_texture) {
 		base_color *= texture(albedo_texture, UV * texture_scale);
 	}

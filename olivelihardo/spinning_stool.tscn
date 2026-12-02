@@ -1,7 +1,8 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=29 format=3]
 
 [ext_resource type="Script" path="res://spinning_stool.gd" id="1_script"]
 [ext_resource type="Texture2D" path="res://textures/upholstery_weave.svg" id="2_fabric"]
+[ext_resource type="Texture2D" path="res://textures/oak_grain.svg" id="3_wood"]
 
 [sub_resource type="StandardMaterial3D" id="SeatMaterial"]
 albedo_color = Color(0.83, 0.48, 0.12, 1)
@@ -10,59 +11,239 @@ uv1_scale = Vector3(4, 4, 4)
 roughness = 0.95
 diffuse_mode = 3
 
+[sub_resource type="StandardMaterial3D" id="SeatDarkMaterial"]
+albedo_color = Color(0.62, 0.33, 0.07, 1)
+albedo_texture = ExtResource("2_fabric")
+uv1_scale = Vector3(4, 4, 4)
+roughness = 0.95
+diffuse_mode = 3
+
 [sub_resource type="StandardMaterial3D" id="MetalMaterial"]
 albedo_color = Color(0.2, 0.23, 0.25, 1)
 metallic = 0.65
+roughness = 0.95
 diffuse_mode = 3
 
-[sub_resource type="CylinderMesh" id="SeatMesh"]
-material = SubResource("SeatMaterial")
-top_radius = 0.52
-bottom_radius = 0.52
-height = 0.18
+[sub_resource type="StandardMaterial3D" id="ChromeMaterial"]
+albedo_color = Color(0.66, 0.7, 0.76, 1)
+metallic = 0.7
+roughness = 0.4
+diffuse_mode = 3
 
-[sub_resource type="CylinderMesh" id="StemMesh"]
-material = SubResource("MetalMaterial")
-top_radius = 0.12
-bottom_radius = 0.12
-height = 0.55
-
-[sub_resource type="CylinderMesh" id="BaseMesh"]
-material = SubResource("MetalMaterial")
-top_radius = 0.42
-bottom_radius = 0.42
-height = 0.12
-
-[sub_resource type="CapsuleShape3D" id="BodyShape"]
-radius = 0.55
+[sub_resource type="CapsuleShape3D" id="Capsule1"]
+radius = 0.5
 height = 1.1
 
-[sub_resource type="SphereShape3D" id="TouchShape"]
-radius = 0.7
+[sub_resource type="CylinderMesh" id="CylMesh2"]
+material = SubResource("SeatMaterial")
+top_radius = 0.5
+bottom_radius = 0.52
+height = 0.2
+radial_segments = 24
+rings = 1
+
+[sub_resource type="CylinderMesh" id="CylMesh3"]
+material = SubResource("SeatDarkMaterial")
+top_radius = 0.52
+bottom_radius = 0.46
+height = 0.08
+radial_segments = 24
+rings = 1
+
+[sub_resource type="CylinderMesh" id="CylMesh4"]
+material = SubResource("ChromeMaterial")
+top_radius = 0.07
+bottom_radius = 0.07
+height = 0.5
+radial_segments = 16
+rings = 1
+
+[sub_resource type="CylinderMesh" id="CylMesh5"]
+material = SubResource("MetalMaterial")
+top_radius = 0.3
+bottom_radius = 0.3
+height = 0.03
+radial_segments = 24
+rings = 1
+
+[sub_resource type="CylinderMesh" id="CylMesh6"]
+material = SubResource("MetalMaterial")
+top_radius = 0.14
+bottom_radius = 0.42
+height = 0.14
+radial_segments = 24
+rings = 1
+
+[sub_resource type="SphereMesh" id="SphMesh7"]
+material = SubResource("MetalMaterial")
+radius = 0.06
+height = 0.12
+radial_segments = 16
+rings = 8
+
+[sub_resource type="SphereMesh" id="SphMesh8"]
+material = SubResource("MetalMaterial")
+radius = 0.06
+height = 0.12
+radial_segments = 16
+rings = 8
+
+[sub_resource type="SphereMesh" id="SphMesh9"]
+material = SubResource("MetalMaterial")
+radius = 0.06
+height = 0.12
+radial_segments = 16
+rings = 8
+
+[sub_resource type="SphereMesh" id="SphMesh10"]
+material = SubResource("MetalMaterial")
+radius = 0.06
+height = 0.12
+radial_segments = 16
+rings = 8
+
+[sub_resource type="SphereMesh" id="SphMesh11"]
+material = SubResource("MetalMaterial")
+radius = 0.06
+height = 0.12
+radial_segments = 16
+rings = 8
+
+[sub_resource type="StandardMaterial3D" id="EyeWhite"]
+albedo_color = Color(0.97, 0.97, 0.94, 1)
+roughness = 0.5
+diffuse_mode = 3
+
+[sub_resource type="StandardMaterial3D" id="EyeBlack"]
+albedo_color = Color(0.04, 0.03, 0.05, 1)
+roughness = 0.5
+diffuse_mode = 3
+
+[sub_resource type="StandardMaterial3D" id="EyeBrow"]
+albedo_color = Color(0.12, 0.05, 0.04, 1)
+roughness = 0.8
+diffuse_mode = 3
+
+[sub_resource type="SphereMesh" id="SphMesh12"]
+material = SubResource("EyeWhite")
+radius = 0.1
+height = 0.2
+radial_segments = 16
+rings = 8
+
+[sub_resource type="SphereMesh" id="SphMesh13"]
+material = SubResource("EyeBlack")
+radius = 0.05
+height = 0.1
+radial_segments = 16
+rings = 8
+
+[sub_resource type="BoxMesh" id="BoxMesh14"]
+material = SubResource("EyeBrow")
+size = Vector3(0.23, 0.045, 0.07)
+
+[sub_resource type="SphereMesh" id="SphMesh15"]
+material = SubResource("EyeWhite")
+radius = 0.1
+height = 0.2
+radial_segments = 16
+rings = 8
+
+[sub_resource type="SphereMesh" id="SphMesh16"]
+material = SubResource("EyeBlack")
+radius = 0.05
+height = 0.1
+radial_segments = 16
+rings = 8
+
+[sub_resource type="BoxMesh" id="BoxMesh17"]
+material = SubResource("EyeBrow")
+size = Vector3(0.23, 0.045, 0.07)
+
+[sub_resource type="SphereShape3D" id="Sphere18"]
+radius = 0.75
 
 [node name="SpinningStool" type="CharacterBody3D"]
 collision_layer = 2
 collision_mask = 1
 script = ExtResource("1_script")
 move_speed = 3.8
+detection_radius = 6.0
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
-position = Vector3(0, 0.55, 0)
-shape = SubResource("BodyShape")
+position = Vector3(0, 0.56, 0)
+shape = SubResource("Capsule1")
 
 [node name="VisualRoot" type="Node3D" parent="."]
 
 [node name="Seat" type="MeshInstance3D" parent="VisualRoot"]
-position = Vector3(0, 0.72, 0)
-mesh = SubResource("SeatMesh")
+position = Vector3(0, 0.76, 0)
+mesh = SubResource("CylMesh2")
+
+[node name="SeatRim" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0, 0.64, 0)
+mesh = SubResource("CylMesh3")
 
 [node name="Stem" type="MeshInstance3D" parent="VisualRoot"]
 position = Vector3(0, 0.38, 0)
-mesh = SubResource("StemMesh")
+mesh = SubResource("CylMesh4")
+
+[node name="FootRing" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0, 0.3, 0)
+mesh = SubResource("CylMesh5")
 
 [node name="Base" type="MeshInstance3D" parent="VisualRoot"]
 position = Vector3(0, 0.08, 0)
-mesh = SubResource("BaseMesh")
+mesh = SubResource("CylMesh6")
+
+[node name="Foot0" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0, 0.05, 0.38)
+mesh = SubResource("SphMesh7")
+
+[node name="Foot1" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0.3614, 0.05, 0.1174)
+mesh = SubResource("SphMesh8")
+
+[node name="Foot2" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(0.2234, 0.05, -0.3074)
+mesh = SubResource("SphMesh9")
+
+[node name="Foot3" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(-0.2234, 0.05, -0.3074)
+mesh = SubResource("SphMesh10")
+
+[node name="Foot4" type="MeshInstance3D" parent="VisualRoot"]
+position = Vector3(-0.3614, 0.05, 0.1174)
+mesh = SubResource("SphMesh11")
+
+[node name="Eyes" type="Node3D" parent="VisualRoot"]
+position = Vector3(0, 0.78, -0.5)
+
+[node name="EyeL" type="MeshInstance3D" parent="VisualRoot/Eyes"]
+position = Vector3(-0.2, 0, 0)
+mesh = SubResource("SphMesh12")
+
+[node name="PupilL" type="MeshInstance3D" parent="VisualRoot/Eyes"]
+position = Vector3(-0.184, -0.01, -0.078)
+mesh = SubResource("SphMesh13")
+
+[node name="BrowL" type="MeshInstance3D" parent="VisualRoot/Eyes"]
+position = Vector3(-0.2, 0.12, -0.02)
+rotation = Vector3(0, 0, 0.45)
+mesh = SubResource("BoxMesh14")
+
+[node name="EyeR" type="MeshInstance3D" parent="VisualRoot/Eyes"]
+position = Vector3(0.2, 0, 0)
+mesh = SubResource("SphMesh15")
+
+[node name="PupilR" type="MeshInstance3D" parent="VisualRoot/Eyes"]
+position = Vector3(0.184, -0.01, -0.078)
+mesh = SubResource("SphMesh16")
+
+[node name="BrowR" type="MeshInstance3D" parent="VisualRoot/Eyes"]
+position = Vector3(0.2, 0.12, -0.02)
+rotation = Vector3(0, 0, -0.45)
+mesh = SubResource("BoxMesh17")
 
 [node name="TouchArea" type="Area3D" parent="."]
 collision_layer = 0
@@ -70,4 +251,4 @@ collision_mask = 1
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="TouchArea"]
 position = Vector3(0, 0.55, 0)
-shape = SubResource("TouchShape")
+shape = SubResource("Sphere18")

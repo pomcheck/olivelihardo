@@ -44,6 +44,9 @@ var _emote_time: float = 0.0
 var _facing_yaw: float = 0.0
 var _spin_yaw_offset: float = 0.0
 var _turn_lean: float = 0.0
+var _noise_level: float = 0.0
+var _air_time: float = 0.0
+var _landing_noise_time: float = 0.0
 
 
 func _ready() -> void:
@@ -87,6 +90,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if _respawning:
 		velocity = Vector3.ZERO
+		_noise_level = 0.0
 		return
 
 	if not is_on_floor():
@@ -126,7 +130,43 @@ func _physics_process(delta: float) -> void:
 	velocity.x = horizontal_velocity.x
 	velocity.z = horizontal_velocity.z
 
+	var was_airborne: bool = _air_time > 0.15
 	move_and_slide()
+	_update_noise(delta, was_airborne)
+
+
+func is_sneaking() -> bool:
+	return _is_sneaking
+
+
+## Noise made by the player this frame, read by furniture enemies:
+## 0.0 standing still, ~0.35 sneaking, 1.0 walking/running, 1.3 jumping/landing.
+func get_noise_level() -> float:
+	return _noise_level
+
+
+func _update_noise(delta: float, was_airborne: bool) -> void:
+	if is_on_floor():
+		if was_airborne:
+			_landing_noise_time = 0.35
+		_air_time = 0.0
+	else:
+		_air_time += delta
+	_landing_noise_time = maxf(_landing_noise_time - delta, 0.0)
+
+	var horizontal_speed: float = Vector2(velocity.x, velocity.z).length()
+	var target_noise: float = 0.0
+	if _air_time > 0.15 or _landing_noise_time > 0.0:
+		target_noise = 1.3
+	elif horizontal_speed > 0.4:
+		target_noise = 0.35 if _is_sneaking else 1.0
+	elif _active_emote != &"":
+		target_noise = 0.6
+	# Loud sounds register instantly, silence fades out quickly.
+	if target_noise >= _noise_level:
+		_noise_level = target_noise
+	else:
+		_noise_level = move_toward(_noise_level, target_noise, delta * 4.0)
 
 
 func take_damage(amount: int) -> void:
@@ -164,6 +204,9 @@ func respawn_at_checkpoint() -> void:
 	velocity = Vector3.ZERO
 	health = max_health
 	_respawning = false
+	_noise_level = 0.0
+	_air_time = 0.0
+	_landing_noise_time = 0.0
 	for enemy: Node in get_tree().get_nodes_in_group("furniture_enemies"):
 		if enemy.has_method("reset_to_sleeping"):
 			enemy.call("reset_to_sleeping")
