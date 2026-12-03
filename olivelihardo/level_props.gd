@@ -729,8 +729,8 @@ func prop_sign_pylon(pos: Vector3, yaw: float, title: String, color: Color, boar
 	add_cylinder(Vector3(0.0, 0.08, 0.0), 0.06, 0.06, board_y - 0.1, C_CHARCOAL, Tex.NONE, 6)
 	_vb(Vector3(0.0, board_y + 0.3, 0.0), Vector3(2.3, 0.9, 0.06), C_WHITE)
 	_vb(Vector3(0.0, board_y + 0.3, 0.0), Vector3(2.2, 0.8, 0.1), color)
-	add_label(title, Vector3(0.0, board_y + 0.3, -0.06), PI, 0.0075, C_WHITE, color.darkened(0.5), 80)
-	add_label(title, Vector3(0.0, board_y + 0.3, 0.06), 0.0, 0.0075, C_WHITE, color.darkened(0.5), 80)
+	add_label(title, Vector3(0.0, board_y + 0.3, -0.06), PI, 0.0075, C_WHITE, color.darkened(0.5), 80, 0.0, 2.0)
+	add_label(title, Vector3(0.0, board_y + 0.3, 0.06), 0.0, 0.0075, C_WHITE, color.darkened(0.5), 80, 0.0, 2.0)
 	col_cylinder(Vector3.ZERO, 0.1, board_y)
 	end_prop()
 
@@ -739,9 +739,9 @@ func prop_wall_banner(pos: Vector3, yaw: float, size: Vector2, color: Color, tit
 	begin_decor(pos, yaw)
 	_vb(Vector3.ZERO, Vector3(size.x, size.y, 0.08), C_WHITE)
 	_vb(Vector3(0.0, 0.0, -0.03), Vector3(size.x - 0.2, size.y - 0.2, 0.06), color)
-	add_label(title, Vector3(0.0, size.y * 0.12 if subtitle != "" else 0.0, -0.075), PI, 0.012, C_WHITE, color.darkened(0.5), 110)
+	add_label(title, Vector3(0.0, size.y * 0.12 if subtitle != "" else 0.0, -0.075), PI, 0.012, C_WHITE, color.darkened(0.5), 110, 0.0, size.x - 0.6)
 	if subtitle != "":
-		add_label(subtitle, Vector3(0.0, -size.y * 0.22, -0.075), PI, 0.007, C_CREAM, color.darkened(0.5), 80)
+		add_label(subtitle, Vector3(0.0, -size.y * 0.22, -0.075), PI, 0.007, C_CREAM, color.darkened(0.5), 80, 0.0, size.x - 0.6)
 	end_prop()
 
 
@@ -769,8 +769,8 @@ func prop_sale_poster(pos: Vector3, yaw: float, text: String, color: Color) -> v
 	begin_decor(pos, yaw)
 	_vb(Vector3.ZERO, Vector3(1.5, 2.0, 0.05), C_WHITE)
 	_vb(Vector3(0.0, 0.0, -0.025), Vector3(1.38, 1.88, 0.02), color)
-	add_label(text, Vector3(0.0, 0.35, -0.045), PI, 0.0085, C_WHITE, color.darkened(0.5), 100)
-	add_label("nur heute!", Vector3(0.0, -0.45, -0.045), PI, 0.006, C_CREAM, color.darkened(0.5), 80)
+	add_label(text, Vector3(0.0, 0.35, -0.045), PI, 0.0085, C_WHITE, color.darkened(0.5), 100, 0.0, 1.2)
+	add_label("nur heute!", Vector3(0.0, -0.45, -0.045), PI, 0.006, C_CREAM, color.darkened(0.5), 80, 0.0, 1.2)
 	end_prop()
 
 

@@ -420,8 +420,14 @@ func add_label(
 	color: Color,
 	outline_color: Color = Color(0.05, 0.05, 0.05, 1.0),
 	font_size: int = 48,
-	pitch: float = 0.0
+	pitch: float = 0.0,
+	max_width: float = 0.0
 ) -> Label3D:
+	if max_width > 0.0:
+		# Shrink the text so it never spills over the board it sits on.
+		var text_width: float = ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		if text_width > 0.0:
+			pixel_size = minf(pixel_size, max_width / text_width)
 	var label: Label3D = Label3D.new()
 	label.text = text
 	label.font_size = font_size

@@ -2,8 +2,8 @@ extends CharacterBody3D
 class_name FurnitureEnemy
 ## Base class of all furniture enemies.
 ##
-## Life cycle: furniture sleeps "disguised" (price tag, no movement) -> notices the
-## player (sight / hearing, builds up suspicion with a visible "?") -> wakes up
+## Life cycle: furniture sleeps "disguised" (golden price tag, no movement) -> notices the
+## player (sight / hearing, or an instant ambush when very close) -> wakes up
 ## (rattle + "!") -> ATTACKING (subclass specific via execute_attack) -> loses the
 ## player -> SEARCHING (looks around) -> RETURNING (walks home) -> SLEEPING again.
 ## Optionally enemies PATROL between patrol_points instead of sleeping.
@@ -44,7 +44,7 @@ enum SearchPhase { GO_TO_SPOT, LOOK_AROUND }
 ## Total field of view of awake/patrolling enemies (sleepers sense in 360 degrees).
 @export_range(30.0, 360.0) var vision_cone_degrees: float = 130.0
 ## Seconds of continuous clear stimulus (at the edge of range) until the enemy wakes.
-@export var suspicion_time: float = 0.6
+@export var suspicion_time: float = 0.25
 @export var suspicion_decay_time: float = 1.6
 ## While chasing, enemies see this many times farther than while sleeping.
 @export var chase_sight_factor: float = 2.0
@@ -52,8 +52,10 @@ enum SearchPhase { GO_TO_SPOT, LOOK_AROUND }
 @export var eye_height: float = 0.9
 
 @export_group("Behaviour")
-@export var wake_time: float = 0.5
+@export var wake_time: float = 0.2
 @export var alert_radius: float = 8.0
+## Sleeping or patrolling enemies wake up instantly when the player gets this close and is in line of sight.
+@export var ambush_radius: float = 2.2
 @export var search_duration: float = 2.5
 ## World positions the enemy loops through while awake-idle. Empty = sleeps instead.
 @export var patrol_points: Array[Vector3] = []
@@ -601,6 +603,17 @@ func _run_perception() -> void:
 		_player_visible = false
 		return
 
+	if (current_state == State.SLEEPING or current_state == State.PATROLLING) \
+			and distance <= ambush_radius and _has_line_of_sight():
+		# Ambush: no build-up, the furniture jumps up right away.
+		_player_visible = true
+		_stimulus = 0.0
+		_last_known_position = player.global_position
+		_time_since_sensed = 0.0
+		suspicion = 1.0
+		_begin_awakening()
+		return
+
 	var noise: float = _player_noise()
 	var sight_scale: float = sneak_sight_factor if _player_is_sneaking() else NORMAL_SIGHT_SCALE
 	var sight_range: float = detection_radius * sight_scale
@@ -1112,7 +1125,7 @@ func _create_markers() -> void:
 	_marker_label.visible = false
 	add_child(_marker_label)
 	if price_tag_text != "":
-		_tag_label = _make_label(price_tag_text, Color(1.0, 0.95, 0.35), Color(0.62, 0.04, 0.04), 56, 0.006)
+		_tag_label = _make_price_tag_label(price_tag_text)
 		_tag_base_position = Vector3(0.0, tag_height, 0.0)
 		_tag_label.position = _tag_base_position
 		add_child(_tag_label)
@@ -1129,6 +1142,24 @@ func _make_label(text_value: String, color: Color, outline_color: Color, font_si
 	label.outline_modulate = outline_color
 	label.shaded = false
 	label.double_sided = true
+	label.alpha_cut = Label3D.ALPHA_CUT_DISABLED
+	return label
+
+
+## Golden price tag: same size and placement as the shop tags, but gold instead of cream.
+## Faces the enemy's forward direction (-Z) like the shop tags face the aisle.
+func _make_price_tag_label(text_value: String) -> Label3D:
+	var label: Label3D = Label3D.new()
+	label.text = text_value
+	label.font_size = 72
+	label.pixel_size = 0.004
+	label.outline_size = 12
+	label.modulate = Color(0.9, 0.66, 0.12)
+	label.outline_modulate = Color(0.25, 0.17, 0.02)
+	label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	label.rotation.y = PI
+	label.shaded = false
+	label.double_sided = false
 	label.alpha_cut = Label3D.ALPHA_CUT_DISABLED
 	return label
 
@@ -1213,20 +1244,15 @@ func _update_visual_feedback(delta: float) -> void:
 		return
 	_fx_time += delta
 	_extra_shake = move_toward(_extra_shake, 0.0, delta * 2.2)
+	# Eyes only appear once awake, so sleeping furniture looks like regular furniture.
 	if _eyes != null:
-		_eyes.visible = not is_disguised() or suspicion > 0.6
+		_eyes.visible = not is_disguised()
 
+	# No shaking or "?" while disguised: the golden price tag is the only tell.
 	var shake_amount: float = 0.0
-	var show_question: bool = false
-	match current_state:
-		State.SUSPICIOUS:
-			shake_amount = suspicion * 0.45
-			show_question = true
-		State.SEARCHING:
-			show_question = true
-		State.SLEEPING, State.PATROLLING, State.RETURNING:
-			show_question = suspicion > 0.05
-			shake_amount = suspicion * 0.45
+	var show_question: bool = current_state == State.SEARCHING
+	if current_state == State.SUSPICIOUS and not is_disguised():
+		shake_amount = suspicion * 0.45
 	shake_amount += _extra_shake
 	var shake_position: Vector3 = Vector3(sin(_fx_time * 53.0), 0.0, cos(_fx_time * 47.0)) * 0.05 * shake_amount
 	var shake_roll: float = sin(_fx_time * 41.0) * 0.12 * shake_amount

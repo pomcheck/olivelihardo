@@ -7,7 +7,12 @@ signal navigation_ready
 
 const CHECKPOINT_SCRIPT: Script = preload("res://checkpoint.gd")
 const EXIT_SCRIPT: Script = preload("res://exit_zone.gd")
-const ARROW_TEXTURE: Texture2D = preload("res://textures/direction_arrow.svg")
+## Unsichtbare Wände: halbe Breite des Kundenwegs, Höhe, Dicke, Durchgänge (Abstand und Breite).
+const CORRIDOR_HALF_WIDTH: float = 2.0
+const INVISIBLE_WALL_HEIGHT: float = 4.0
+const INVISIBLE_WALL_THICKNESS: float = 0.4
+const OPENING_WIDTH: float = 2.6
+const OPENING_SPACING: float = 9.0
 const WELCOME_TEXTURE: Texture2D = preload("res://textures/store_welcome.svg")
 const SALE_TEXTURE: Texture2D = preload("res://textures/store_sale.svg")
 
@@ -125,6 +130,7 @@ func _ready() -> void:
 	_build_gate_and_exit()
 	_build_route_markings()
 	_build_checkpoints()
+	_build_invisible_walls()
 	flush_batches()
 	_bake_navigation()
 	_spawn_enemies()
@@ -375,8 +381,8 @@ func _add_divider_sign(band: int, x: float, floor_y: float, z: float) -> void:
 	var title: String = "▶ %s" % (BANDS[band]["name"] as String)
 	begin_decor(Vector3(x, floor_y + SHELF_HEIGHT + 0.4, z), 0.0)
 	add_box(Vector3.ZERO, Vector3(2.0, 0.7, 0.08), _band_color(band).darkened(0.1))
-	add_label(title, Vector3(0.0, 0.0, -0.06), PI, 0.006, C_WHITE, C_CHARCOAL, 70)
-	add_label(title, Vector3(0.0, 0.0, 0.06), 0.0, 0.006, C_WHITE, C_CHARCOAL, 70)
+	add_label(title, Vector3(0.0, 0.0, -0.06), PI, 0.006, C_WHITE, C_CHARCOAL, 70, 0.0, 1.8)
+	add_label(title, Vector3(0.0, 0.0, 0.06), 0.0, 0.006, C_WHITE, C_CHARCOAL, 70, 0.0, 1.8)
 	end_prop()
 
 
@@ -654,9 +660,9 @@ func _build_gate_and_exit() -> void:
 	add_box(Vector3.ZERO, Vector3(0.2, 1.7, 7.0), C_NAVY)
 	add_box(Vector3(0.0, 0.0, 0.0), Vector3(0.26, 1.5, 6.8), C_MUSTARD.darkened(0.1))
 	add_box(Vector3(0.0, 0.0, 0.0), Vector3(0.3, 1.3, 6.6), C_NAVY)
-	add_label("WILLKOMMEN", Vector3(0.2, 0.3, 0.0), PI * 0.5, 0.012, C_WHITE, C_NAVY.darkened(0.5), 100)
-	add_label("im Möbelhaus  -  folgt den Pfeilen!", Vector3(0.2, -0.3, 0.0), PI * 0.5, 0.0062, C_MUSTARD, C_NAVY.darkened(0.5), 80)
-	add_label("Notausgang: ganz oben", Vector3(-0.2, -0.1, 0.0), -PI * 0.5, 0.008, C_WHITE, C_NAVY.darkened(0.5), 80)
+	add_label("WILLKOMMEN", Vector3(0.2, 0.3, 0.0), PI * 0.5, 0.012, C_WHITE, C_NAVY.darkened(0.5), 100, 0.0, 6.0)
+	add_label("im Möbelhaus  -  folgt dem Weg!", Vector3(0.2, -0.3, 0.0), PI * 0.5, 0.0062, C_MUSTARD, C_NAVY.darkened(0.5), 80, 0.0, 6.0)
+	add_label("Notausgang: ganz oben", Vector3(-0.2, -0.1, 0.0), -PI * 0.5, 0.008, C_WHITE, C_NAVY.darkened(0.5), 80, 0.0, 6.0)
 	end_prop()
 	# Notausgang: Öffnung in der Nordwand mit Vorraum und Tageslicht.
 	var y: float = band_y(4)
@@ -674,8 +680,8 @@ func _build_gate_and_exit() -> void:
 	begin_decor(Vector3(EXIT_X, y + 3.2, NORTH_EDGE + 0.1), 0.0)
 	add_box(Vector3.ZERO, Vector3(3.2, 0.7, 0.1), Color(0.1, 0.65, 0.3), Tex.GLOW)
 	end_prop()
-	add_label("NOTAUSGANG", Vector3(EXIT_X, y + 3.2, NORTH_EDGE + 0.2), 0.0, 0.0085, Color.WHITE, Color(0.0, 0.3, 0.1), 80)
-	add_label("→ EXIT", Vector3(EXIT_X, y + 2.65, NORTH_EDGE + 0.2), 0.0, 0.006, Color(0.7, 1.0, 0.75), Color(0.0, 0.3, 0.1), 70)
+	add_label("NOTAUSGANG", Vector3(EXIT_X, y + 3.2, NORTH_EDGE + 0.2), 0.0, 0.0085, Color.WHITE, Color(0.0, 0.3, 0.1), 80, 0.0, 2.9)
+	add_label("→ EXIT", Vector3(EXIT_X, y + 2.65, NORTH_EDGE + 0.2), 0.0, 0.006, Color(0.7, 1.0, 0.75), Color(0.0, 0.3, 0.1), 70, 0.0, 2.9)
 	# Ausgangs-Trigger
 	var exit_area: Area3D = Area3D.new()
 	exit_area.name = "ExitZone"
@@ -719,27 +725,6 @@ func _build_route_markings() -> void:
 			var center: Vector3 = Vector3((a.x + b.x) * 0.5, floor_y + 0.012, (a.y + b.y) * 0.5)
 			add_box(center, Vector3(length + 2.0, 0.024, 2.0), edge_color, Tex.NONE, yaw)
 			add_box(center + Vector3(0.0, 0.006, 0.0), Vector3(length + 1.8, 0.024, 1.7), runner_color, Tex.NONE, yaw)
-			var arrow_count: int = int(length / 5.0)
-			for arrow: int in range(arrow_count):
-				var t: float = (float(arrow) + 0.5) / float(arrow_count)
-				var arrow_pos: Vector3 = Vector3(lerpf(a.x, b.x, t), floor_y + 0.04, lerpf(a.y, b.y, t))
-				add_floor_decal(ARROW_TEXTURE, arrow_pos, yaw, Vector2(1.5, 0.75), Color(0.85, 0.3, 0.15))
-	# Pfeile auf Treppen/Rampen
-	for link: Dictionary in LINKS:
-		var from_band: int = link["from"]
-		var foot_y: float = band_y(from_band)
-		var top_y: float = band_y(from_band + 1)
-		var foot: float = link["foot"]
-		var top: float = link["top"]
-		for step: int in range(2):
-			var t: float = (float(step) + 0.5) / 2.0
-			add_floor_decal(
-				ARROW_TEXTURE,
-				Vector3(link["x"] as float, lerpf(foot_y, top_y, t) + 0.07, lerpf(foot, top, t)),
-				PI * 0.5,
-				Vector2(1.5, 0.75),
-				Color(0.85, 0.3, 0.15)
-			)
 
 
 func _build_checkpoints() -> void:
@@ -758,6 +743,61 @@ func _build_checkpoints() -> void:
 		shape_node.position = Vector3(0.0, 1.0, 0.0)
 		checkpoint.add_child(shape_node)
 		add_child(checkpoint)
+
+
+## Unsichtbare Kollisionswände entlang des Kundenwegs (nur Kollision, keine Optik).
+## Der Laufbereich wird dadurch schmal; Durchgänge in regelmässigen Abständen halten die Räume erreichbar.
+## Innenecken bleiben offen, Aussenecken werden geschlossen.
+func _build_invisible_walls() -> void:
+	for band_index: int in range(ROUTES.size()):
+		var floor_y: float = band_y(band_index)
+		var polyline: Array = ROUTES[band_index]
+		var offset: float = CORRIDOR_HALF_WIDTH + INVISIBLE_WALL_THICKNESS * 0.5
+		for index: int in range(polyline.size() - 1):
+			var a: Vector2 = polyline[index]
+			var b: Vector2 = polyline[index + 1]
+			var length: float = a.distance_to(b)
+			var is_horizontal: bool = absf(a.y - b.y) < 0.001
+			var along: Vector2 = Vector2(signf(b.x - a.x), 0.0) if is_horizontal else Vector2(0.0, signf(b.y - a.y))
+			var across: Vector2 = Vector2(0.0, 1.0) if is_horizontal else Vector2(1.0, 0.0)
+			var pieces: Array[Vector2] = _invisible_wall_pieces(length)
+			for side: float in [-1.0, 1.0]:
+				for piece: Vector2 in pieces:
+					var center: Vector2 = a + along * (piece.x + piece.y) * 0.5 + across * side * offset
+					var piece_length: float = piece.y - piece.x
+					var size: Vector3 = Vector3(piece_length, INVISIBLE_WALL_HEIGHT, INVISIBLE_WALL_THICKNESS) if is_horizontal else Vector3(INVISIBLE_WALL_THICKNESS, INVISIBLE_WALL_HEIGHT, piece_length)
+					begin_prop("InvisibleWall", Vector3(center.x, floor_y, center.y))
+					col_box(Vector3(0.0, INVISIBLE_WALL_HEIGHT * 0.5, 0.0), size)
+					end_prop()
+		# Eckstücke auf der Aussenseite jeder Richtungsänderung.
+		for corner: int in range(1, polyline.size() - 1):
+			var point: Vector2 = polyline[corner]
+			var incoming: Vector2 = (point - (polyline[corner - 1] as Vector2)).normalized()
+			var outgoing: Vector2 = ((polyline[corner + 1] as Vector2) - point).normalized()
+			var outer: Vector2 = incoming - outgoing
+			if outer.length() < 0.1:
+				continue # gerade Strecke, keine Ecke
+			var plug_size: float = CORRIDOR_HALF_WIDTH + INVISIBLE_WALL_THICKNESS
+			var plug_center: Vector2 = point + outer * plug_size * 0.5
+			begin_prop("InvisibleCornerPlug", Vector3(plug_center.x, floor_y, plug_center.y))
+			col_box(Vector3(0.0, INVISIBLE_WALL_HEIGHT * 0.5, 0.0), Vector3(plug_size, INVISIBLE_WALL_HEIGHT, plug_size))
+			end_prop()
+
+
+## Abschnitte einer Wand zwischen den Durchgängen (Start- und Endpunkte entlang des Segments).
+func _invisible_wall_pieces(length: float) -> Array[Vector2]:
+	var pieces: Array[Vector2] = []
+	var cursor: float = 0.0
+	var gap_center: float = 4.5
+	while gap_center < length - 2.5:
+		var gap_start: float = gap_center - OPENING_WIDTH * 0.5
+		if gap_start - cursor > 0.2:
+			pieces.append(Vector2(cursor, gap_start))
+		cursor = gap_start + OPENING_WIDTH
+		gap_center += OPENING_SPACING
+	if length - cursor > 0.2:
+		pieces.append(Vector2(cursor, length))
+	return pieces
 
 
 # ---------------------------------------------------------------- Navigation & Gegner
