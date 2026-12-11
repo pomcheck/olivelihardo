@@ -1,188 +1,123 @@
-extends FurnitureEnemy
+extends "res://furniture_enemy.gd"
 class_name CushionMortarSofa
-## Artillery sofa. It never touches the player: it keeps 8-12 m away (backing off when
-## approached, creeping closer when too far or without line of sight) and lobs cushions
-## on a ballistic arc with predicted lead. Every shot is telegraphed by tilting back;
-## the cushion's flight time leaves the player room to dodge. After a magazine it
-## reloads.
-
-enum Phase { POSITION, AIM, RELOAD }
+## Kissen-Mörser (VORBEIKOMMEN, Fernkampf): Sofa auf einem höheren Plateau, zielt nach unten.
+## Betritt der Spieler die (grosse) Trigger-Zone, feuert es Kissensalven in einem festen
+## Rhythmus. Jeder Schuss zielt auf die Stelle, an der der Spieler beim Abschuss STAND
+## (keine Vorhersage). Tell pro Schuss: "Thump" beim Abschuss + Landemarke am Boden.
+## Schaden nur beim Aufschlag in kleinem Radius. Das Sofa selbst bewegt sich nie.
 
 const PROJECTILE_SCENE: PackedScene = preload("res://cushion_projectile.tscn")
 
-@export var keep_distance_min: float = 8.0
-@export var keep_distance_max: float = 12.0
-@export var fire_interval: float = 2.2
-@export var telegraph_time: float = 0.8
-@export var projectile_speed: float = 11.0
-## Seconds ahead the sofa leads a moving player (multiplied with the flight time).
-@export_range(0.0, 1.5) var lead_factor: float = 1.0
-@export var magazine_size: int = 3
-@export var reload_time: float = 3.0
-@export var retreat_speed_factor: float = 1.2
+## Anzahl Salven.
+@export var volley_count: int = 3
+## Schüsse pro Salve.
+@export var shots_per_volley: int = 3
+## Abstand zwischen zwei Schüssen einer Salve (s).
+@export var shot_interval: float = 0.45
+## Pause zwischen zwei Salven (s).
+@export var volley_pause: float = 1.6
+## Flugzeit jedes Kissens (s, >= 0.9 damit man ausweichen kann).
+@export var flight_time: float = 1.1
+## Schadensradius beim Aufschlag (m).
+@export var impact_radius: float = 0.9
+## Abschusspunkt relativ zum Sofa (lokal).
+@export var muzzle_offset: Vector3 = Vector3(0.0, 1.2, -0.3)
+## Weiter weg als das wird nicht geschossen (m).
+@export var max_range: float = 28.0
 
-var _phase: Phase = Phase.POSITION
-var _phase_time: float = 0.0
-var _fire_timer: float = 1.0
-var _shots_left: int = 0
-var _projectiles: Array[Node] = []
-var _tilt_tween: Tween
-var _muzzle: Marker3D
-
-
-func _ready() -> void:
-	super._ready()
-	_muzzle = visual_root.find_child("Muzzle", true, false) as Marker3D
-	_shots_left = magazine_size
+var _shot_times: Array[float] = []
+var _next_shot: int = 0
+var _cushions: Array[Area3D] = []
+var _markers: Dictionary = {} # Kissen -> Landemarke
 
 
-func reset_to_sleeping() -> void:
-	_clear_projectiles()
-	_kill_tilt_tween()
-	_set_phase(Phase.POSITION)
-	_fire_timer = 1.0
-	_shots_left = magazine_size
-	super.reset_to_sleeping()
+func _init() -> void:
+	tell_duration = 0.5 # Knarzen vor der ersten Salve
+	cooldown_time = 3.0
+	give_up_time = 12.0
+	trigger_size = Vector3(14.0, 9.0, 14.0)
+	trigger_offset = Vector3(0.0, -2.0, -9.0)
 
 
-func is_dangerous() -> bool:
-	# The sofa itself is harmless; its cushions do the damage.
-	return false
+func _default_visual() -> Array:
+	return [&"prop_sofa", [2.2, Color(0.85, 0.62, 0.18)]]
 
 
-func is_attack_committed() -> bool:
-	return _phase == Phase.AIM
+func _on_wake() -> void:
+	play_sfx(&"creak")
+	# Fester Schussplan: [Salve * (Schüsse * Intervall + Pause) + Schuss * Intervall].
+	_shot_times.clear()
+	_next_shot = 0
+	for volley: int in range(volley_count):
+		for shot: int in range(shots_per_volley):
+			var volley_start: float = float(volley) * (float(shots_per_volley - 1) * shot_interval + volley_pause)
+			_shot_times.append(volley_start + float(shot) * shot_interval)
 
 
-func on_attack_started() -> void:
-	_set_phase(Phase.POSITION)
-	_fire_timer = maxf(_fire_timer, 0.8)
-
-
-func on_cooldown_finished() -> void:
-	_set_phase(Phase.POSITION)
-
-
-func execute_attack(delta: float) -> void:
-	_phase_time += delta
-	match _phase:
-		Phase.POSITION:
-			_tick_position(delta)
-		Phase.AIM:
-			_tick_aim(delta)
-		Phase.RELOAD:
-			_tick_reload(delta)
-
-
-func _set_phase(new_phase: Phase) -> void:
-	_phase = new_phase
-	_phase_time = 0.0
-
-
-func _tick_position(delta: float) -> void:
-	if not is_instance_valid(player):
-		_stop_horizontal_motion(delta)
-		return
-	var target: Vector3 = get_target_position()
-	var distance: float = _horizontal_distance(target)
-	if not _player_visible or distance > keep_distance_max + 1.0:
-		_move_safely_toward(target, move_speed, delta)
-		return
-	if distance < keep_distance_min and _stuck_count < 2:
-		var away: Vector3 = global_position - target
-		away.y = 0.0
-		if away.length_squared() < 0.01:
-			away = global_transform.basis.z
-		var retreat_point: Vector3 = global_position + away.normalized() * 4.0
-		_move_safely_toward(retreat_point, move_speed * retreat_speed_factor, delta)
-		_face_toward(target, delta)
-	else:
-		_stop_horizontal_motion(delta)
-		_face_toward(target, delta)
-	# In range with a clear shot: count down to the next volley.
-	_fire_timer -= delta
-	if _fire_timer <= 0.0 and distance >= 3.0:
-		_begin_aim()
-
-
-func _begin_aim() -> void:
-	_set_phase(Phase.AIM)
-	SoundManager.play_sfx_at(&"alert", global_position)
-	_kill_tilt_tween()
-	_tilt_tween = create_tween()
-	_tilt_tween.tween_property(visual_root, "rotation:x", 0.38, telegraph_time * 0.9) \
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-
-
-func _tick_aim(delta: float) -> void:
-	_stop_horizontal_motion(delta)
-	_face_toward(get_target_position(), delta * 1.5)
-	_extra_shake = 0.25
-	if _phase_time >= telegraph_time:
+func _attack_process(_delta: float, t: float) -> void:
+	while _next_shot < _shot_times.size() and t >= _shot_times[_next_shot]:
 		_fire()
+		_next_shot += 1
+	# Rückstoss-Wackeln nach jedem Schuss.
+	if _next_shot > 0:
+		var since: float = t - _shot_times[_next_shot - 1]
+		visual_root.transform = _home_visual_transform
+		visual_root.scale = Vector3.ONE * (1.0 + 0.08 * maxf(1.0 - since * 5.0, 0.0))
+	if _next_shot >= _shot_times.size() and _cushions.is_empty():
+		finish_attack()
+
+
+## Aufgeben: keine neuen Schüsse mehr, fliegende Kissen landen aber noch (mit Schaden).
+func give_up() -> void:
+	_next_shot = _shot_times.size()
+	if _cushions.is_empty():
+		finish_attack()
 
 
 func _fire() -> void:
-	var target: Vector3 = get_target_position()
-	var origin: Vector3 = _muzzle.global_position if _muzzle != null else global_position + Vector3.UP * 1.6
+	var player: Node3D = get_player()
+	if player == null:
+		return
+	var muzzle: Vector3 = global_transform * muzzle_offset
+	if muzzle.distance_to(player.global_position) > max_range:
+		return
+	var floor_hit: Dictionary = floor_below(player.global_position, 0.5, 20.0)
+	var target: Vector3 = floor_hit["position"] as Vector3 if not floor_hit.is_empty() else player.global_position
+	# Ballistik: Start + v*T + g*T²/2 = Ziel  ->  v = (Ziel - Start)/T - g*T/2
 	var gravity_vector: Vector3 = get_gravity()
-	if gravity_vector.length_squared() < 0.01:
-		gravity_vector = Vector3(0.0, -9.8, 0.0)
-	var flat_distance: float = Vector2(target.x - origin.x, target.z - origin.z).length()
-	var flight_time: float = clampf(flat_distance / projectile_speed, 0.55, 1.8)
-	var aim_point: Vector3 = target + Vector3.UP * 0.9
-	if is_instance_valid(player) and _player_visible:
-		var lead: Vector3 = Vector3(player.velocity.x, 0.0, player.velocity.z) * flight_time * lead_factor
-		if lead.length() > 5.0:
-			lead = lead.normalized() * 5.0
-		aim_point += lead
-	var launch_velocity: Vector3 = (aim_point - origin) / flight_time - 0.5 * gravity_vector * flight_time
-
-	var parent_node: Node = get_parent()
-	if parent_node != null:
-		var projectile: Area3D = PROJECTILE_SCENE.instantiate() as Area3D
-		parent_node.add_child(projectile)
-		projectile.call("launch", origin, launch_velocity, gravity_vector, self)
-		_prune_projectiles()
-		_projectiles.append(projectile)
-	SoundManager.play_sfx_at(&"puff", origin)
-	spawn_puff(get_parent(), origin, Color(1.0, 0.93, 0.85), 8, 2.5)
-
-	# Recoil.
-	_kill_tilt_tween()
-	_tilt_tween = create_tween()
-	_tilt_tween.tween_property(visual_root, "rotation:x", -0.12, 0.06)
-	_tilt_tween.tween_property(visual_root, "rotation:x", 0.0, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-
-	_shots_left -= 1
-	_fire_timer = fire_interval * randf_range(0.85, 1.2)
-	if _shots_left <= 0:
-		_shots_left = magazine_size
-		_set_phase(Phase.RELOAD)
-	else:
-		_set_phase(Phase.POSITION)
+	var launch_velocity: Vector3 = (target - muzzle) / flight_time - gravity_vector * flight_time * 0.5
+	var cushion: Area3D = PROJECTILE_SCENE.instantiate() as Area3D
+	spawn_effect(cushion, muzzle)
+	cushion.call("launch", muzzle, launch_velocity, gravity_vector, self, _ray_excludes())
+	cushion.connect("landed", _on_cushion_landed)
+	_cushions.append(cushion)
+	var marker: MeshInstance3D = make_ground_disc(Color(0.75, 0.1, 0.1, 0.45))
+	spawn_effect(marker, target + Vector3.UP * 0.03)
+	marker.scale = Vector3(impact_radius, 1.0, impact_radius)
+	# Tween hängt an der Marke selbst -> stirbt mit ihr.
+	var pulse: Tween = marker.create_tween().set_loops(int(ceil(flight_time / 0.3)))
+	pulse.tween_property(marker, "scale", Vector3(impact_radius * 0.6, 1.0, impact_radius * 0.6), 0.15)
+	pulse.tween_property(marker, "scale", Vector3(impact_radius, 1.0, impact_radius), 0.15)
+	_markers[cushion] = marker
+	play_sfx(&"thump")
 
 
-func _tick_reload(delta: float) -> void:
-	_stop_horizontal_motion(delta)
-	_face_toward(get_target_position(), delta)
-	if _phase_time >= reload_time:
-		_set_phase(Phase.POSITION)
+func _on_cushion_landed(cushion: Area3D, world_position: Vector3) -> void:
+	_cushions.erase(cushion)
+	var marker: Variant = _markers.get(cushion)
+	_markers.erase(cushion)
+	if is_instance_valid(marker):
+		marker.queue_free()
+	spawn_effect(make_puff(Color(1.0, 0.93, 0.85, 0.9), 8, impact_radius), world_position)
+	var sound_manager: Node = get_node_or_null("/root/SoundManager")
+	if sound_manager != null:
+		sound_manager.call("play_sfx_at", &"puff", world_position)
+	if state == State.ATTACKING and player_within(world_position, impact_radius, 1.6):
+		_try_hit_player()
 
 
-func _prune_projectiles() -> void:
-	for index: int in range(_projectiles.size() - 1, -1, -1):
-		if not is_instance_valid(_projectiles[index]):
-			_projectiles.remove_at(index)
-
-
-func _clear_projectiles() -> void:
-	for projectile: Node in _projectiles:
-		if is_instance_valid(projectile):
-			projectile.call("discard")
-	_projectiles.clear()
-
-
-func _kill_tilt_tween() -> void:
-	if _tilt_tween != null and _tilt_tween.is_valid():
-		_tilt_tween.kill()
+func _reset_custom() -> void:
+	_cushions.clear()
+	_markers.clear()
+	_shot_times.clear()
+	_next_shot = 0

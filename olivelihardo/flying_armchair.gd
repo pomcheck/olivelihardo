@@ -1,191 +1,126 @@
-extends FurnitureEnemy
+extends "res://furniture_enemy.gd"
 class_name FlyingArmchair
-## Armchair that flaps its pillow "wings", lifts off, hovers above the player while
-## predicting where they run, shakes (telegraph) and then dives on a locked target.
-## After the crash landing it is stunned for attack_cooldown seconds.
+## Sessel aus dem Himmel (AUSWEICHEN). Im Ruhezustand ist er UNSICHTBAR und ohne
+## Kollision – nur eine Trigger-Stelle. Betritt der Spieler die Zone, wächst unter seiner
+## damaligen Position ein dunkler Bodenschatten (Tell). Danach fällt der Sessel aus
+## ~12 m Höhe genau dorthin und schlägt ein (Schaden nur beim Aufprall, Radius = Schatten).
+## Anschliessend liegt er betäubt da (man kann vorbei), dann verschwindet er wieder.
+## Pro Reset nur EIN Einsatz.
 
-enum FlightPhase { READY, LIFTING, HOVERING, TELEGRAPH, DIVING }
+## Schattenradius = Schadensradius beim Aufprall (m).
+@export var impact_radius: float = 1.3
+## Fallhöhe über dem Boden (m).
+@export var drop_height: float = 12.0
+## Dauer des Falls (s) – kurz, der Schatten hat schon gewarnt.
+@export var fall_time: float = 0.35
+## Wie lange er nach dem Einschlag liegen bleibt (s).
+@export var stun_time: float = 2.5
+## Maximaler Höhenunterschied Spieler/Aufschlag, der noch trifft (m).
+@export var impact_height: float = 2.0
+## true: fällt auf seine EIGENE feste Stelle (Schatten dort) statt unter den Spieler –
+## für Fallen-Gassen, deren Trigger vor der Stelle liegt.
+@export var drop_on_self: bool = false
 
-@export var lift_height: float = 4.0
-@export var hover_speed: float = 4.8
-@export var hover_time: float = 2.6
-@export var pause_duration: float = 0.55
-@export var dive_speed: float = 16.0
-@export var dive_horizontal_speed: float = 11.0
-## How many seconds ahead the armchair leads the player while hovering.
-@export var prediction_time: float = 0.55
-## Distance to the predicted spot at which the armchair stops tracking and dives.
-@export var dive_trigger_distance: float = 1.4
-
-var _flight_phase: FlightPhase = FlightPhase.READY
-var _phase_time: float = 0.0
-var _hover_y: float = 0.0
-var _dive_horizontal_velocity: Vector3 = Vector3.ZERO
-var _wing_left: Node3D
-var _wing_right: Node3D
-var _landing_tween: Tween
-
-
-func _ready() -> void:
-	super._ready()
-	_wing_left = visual_root.get_node_or_null("LeftWing") as Node3D
-	_wing_right = visual_root.get_node_or_null("RightWing") as Node3D
+var _target: Vector3 = Vector3.ZERO
+var _shadow: MeshInstance3D
+var _used: bool = false
+var _landed: bool = false
 
 
-func _process(delta: float) -> void:
-	super._process(delta)
-	var airborne: bool = current_state == State.ATTACKING and _flight_phase != FlightPhase.READY \
-			and _flight_phase != FlightPhase.DIVING
-	var flap: float = sin(Time.get_ticks_msec() * 0.001 * 20.0) * 0.55 if airborne else 0.0
-	if _wing_left != null:
-		_wing_left.rotation.z = lerpf(_wing_left.rotation.z, -flap + (0.0 if airborne else 0.35), minf(delta * 20.0, 1.0))
-	if _wing_right != null:
-		_wing_right.rotation.z = lerpf(_wing_right.rotation.z, flap - (0.0 if airborne else 0.35), minf(delta * 20.0, 1.0))
+func _init() -> void:
+	tell_duration = 0.9 # Schatten wächst
+	cooldown_time = 2.5
+	give_up_time = 3.0
+	trigger_size = Vector3(4.0, 3.0, 4.0)
+	trigger_offset = Vector3(0.0, 1.5, 0.0)
 
 
-func reset_to_sleeping() -> void:
-	_kill_landing_tween()
-	_flight_phase = FlightPhase.READY
-	_phase_time = 0.0
-	super.reset_to_sleeping()
+func _default_visual() -> Array:
+	return [&"prop_armchair", [Color(0.48, 0.16, 0.12)]]
 
 
-func execute_attack(delta: float) -> void:
-	_phase_time += delta
-	match _flight_phase:
-		FlightPhase.READY:
-			_begin_flight()
-		FlightPhase.LIFTING:
-			_tick_lifting(delta)
-		FlightPhase.HOVERING:
-			_tick_hovering(delta)
-		FlightPhase.TELEGRAPH:
-			_tick_telegraph(delta)
-		FlightPhase.DIVING:
-			_tick_diving(delta)
+func _setup() -> void:
+	cooldown_time = stun_time
+	visible = false
+	for shape: CollisionShape3D in _all_shapes():
+		shape.disabled = true
 
 
-func should_apply_gravity() -> bool:
-	if current_state != State.ATTACKING:
+func _can_trigger() -> bool:
+	return not _used
+
+
+func _on_wake() -> void:
+	_used = true
+	_landed = false
+	var player: Node3D = get_player()
+	var spot: Vector3 = player.global_position if player != null and not drop_on_self else home_global_transform().origin
+	var floor_hit: Dictionary = floor_below(spot, 0.5, 30.0)
+	_target = floor_hit["position"] as Vector3 if not floor_hit.is_empty() else spot
+	_shadow = make_ground_disc(Color(0.02, 0.02, 0.04, 0.2))
+	spawn_effect(_shadow, _target + Vector3.UP * 0.03)
+	_shadow.scale = Vector3(0.15, 1.0, 0.15) * impact_radius
+	play_sfx(&"whoosh")
+
+
+func _tell_process(_delta: float, t: float) -> void:
+	var progress: float = clampf(t / tell_duration, 0.0, 1.0)
+	var radius: float = lerpf(0.15, 1.0, progress) * impact_radius
+	_shadow.scale = Vector3(radius, 1.0, radius)
+	var material: StandardMaterial3D = (_shadow.mesh as CylinderMesh).material as StandardMaterial3D
+	material.albedo_color.a = lerpf(0.2, 0.65, progress)
+
+
+func _on_attack_start() -> void:
+	super._on_attack_start()
+	global_position = _target + Vector3.UP * drop_height
+	visible = true
+	play_sfx(&"whoosh")
+
+
+func _attack_process(_delta: float, t: float) -> void:
+	# Beschleunigter Fall (t²), skriptgesteuert -> exakt reproduzierbar.
+	var progress: float = clampf(t / fall_time, 0.0, 1.0)
+	global_position = _target + Vector3.UP * drop_height * (1.0 - progress * progress)
+	if progress >= 1.0 and not _landed:
+		_landed = true
+		_impact()
+
+
+func _impact() -> void:
+	global_position = _target
+	set_collision_enabled(true)
+	touch_area.get_child(0).set_deferred("disabled", true) # Schaden nur im Aufprall-Frame
+	play_sfx(&"slam")
+	spawn_effect(make_puff(Color(0.8, 0.75, 0.68, 0.85), 10, impact_radius), _target)
+	if is_instance_valid(_shadow):
+		_shadow.queue_free()
+	if player_within(_target, impact_radius, impact_height):
+		_try_hit_player()
+	finish_attack()
+
+
+func _cooldown_process(_delta: float, t: float) -> bool:
+	wobble_visual(t, 0.05 * maxf(1.0 - t, 0.0), 14.0)
+	if t >= cooldown_time:
+		# Verschwinden: wieder unsichtbare Trigger-Stelle (bleibt verbraucht).
+		visible = false
+		set_collision_enabled(false)
+		transform = _home_transform
+		visual_root.transform = _home_visual_transform
 		return true
-	return _flight_phase == FlightPhase.READY or _flight_phase == FlightPhase.DIVING
+	return false
 
 
-func is_dangerous() -> bool:
-	return current_state == State.ATTACKING and _flight_phase == FlightPhase.DIVING
+func give_up() -> void:
+	if not _landed:
+		_landed = true
+		_impact()
+	else:
+		finish_attack()
 
 
-func is_attack_committed() -> bool:
-	return _flight_phase == FlightPhase.TELEGRAPH or _flight_phase == FlightPhase.DIVING
-
-
-func on_attack_started() -> void:
-	_kill_landing_tween()
-	visual_root.rotation.x = 0.0
-	_set_flight_phase(FlightPhase.READY)
-
-
-func on_cooldown_finished() -> void:
-	_set_flight_phase(FlightPhase.READY)
-
-
-func _set_flight_phase(new_phase: FlightPhase) -> void:
-	_flight_phase = new_phase
-	_phase_time = 0.0
-
-
-func _begin_flight() -> void:
-	var ceiling_hit: Dictionary = _raycast_world(
-		global_position + Vector3.UP * 1.0,
-		global_position + Vector3.UP * (lift_height + 1.6)
-	)
-	var available: float = lift_height
-	if not ceiling_hit.is_empty():
-		var ceiling_point: Vector3 = ceiling_hit["position"]
-		available = clampf(ceiling_point.y - global_position.y - 1.9, 1.2, lift_height)
-	_hover_y = global_position.y + available
-	_set_flight_phase(FlightPhase.LIFTING)
-	SoundManager.play_sfx_at(&"whoosh", global_position)
-
-
-func _hold_height(delta: float) -> void:
-	var error: float = _hover_y - global_position.y + sin(_state_time * 3.0) * 0.08
-	velocity.y = clampf(error * 6.0, -6.0, 7.0)
-
-
-func _predicted_player_position() -> Vector3:
-	var target: Vector3 = get_target_position()
-	if _player_visible and is_instance_valid(player):
-		target += Vector3(player.velocity.x, 0.0, player.velocity.z) * prediction_time
-	return target
-
-
-func _tick_lifting(delta: float) -> void:
-	_hold_height(delta)
-	_stop_horizontal_motion(delta)
-	if global_position.y >= _hover_y - 0.25 or _phase_time > 1.6:
-		_set_flight_phase(FlightPhase.HOVERING)
-
-
-func _tick_hovering(delta: float) -> void:
-	_hold_height(delta)
-	var predicted: Vector3 = _predicted_player_position()
-	var offset: Vector3 = predicted - global_position
-	offset.y = 0.0
-	var distance: float = offset.length()
-	if distance > 0.05:
-		var direction: Vector3 = offset / distance
-		var speed: float = hover_speed * clampf(distance / 3.0, 0.35, 1.0)
-		_move_horizontally(direction, speed, delta)
-		_face_direction(direction, delta)
-	if _phase_time >= hover_time or (distance <= dive_trigger_distance and _phase_time > 0.5):
-		_set_flight_phase(FlightPhase.TELEGRAPH)
-		SoundManager.play_sfx_at(&"alert", global_position)
-
-
-func _tick_telegraph(delta: float) -> void:
-	_hold_height(delta)
-	_stop_horizontal_motion(delta * 2.0)
-	_extra_shake = 0.9
-	visual_root.rotation.x = lerpf(visual_root.rotation.x, 0.45, minf(delta * 10.0, 1.0))
-	if _phase_time < pause_duration:
-		return
-	# Lock the target: from here on the dive cannot be aimed any more.
-	var target: Vector3 = _predicted_player_position()
-	var offset: Vector3 = target - global_position
-	offset.y = 0.0
-	var fall_height: float = maxf(global_position.y - target.y, 1.0)
-	var fall_time: float = fall_height / (dive_speed * 0.75)
-	_dive_horizontal_velocity = offset / maxf(fall_time, 0.1)
-	if _dive_horizontal_velocity.length() > dive_horizontal_speed:
-		_dive_horizontal_velocity = _dive_horizontal_velocity.normalized() * dive_horizontal_speed
-	velocity.y = -dive_speed * 0.5
-	_set_flight_phase(FlightPhase.DIVING)
-	SoundManager.play_sfx_at(&"whoosh", global_position)
-
-
-func _tick_diving(delta: float) -> void:
-	if is_on_floor() and _phase_time > 0.08:
-		_land()
-		return
-	velocity.x = _dive_horizontal_velocity.x
-	velocity.z = _dive_horizontal_velocity.z
-	velocity.y = move_toward(velocity.y, -dive_speed, 60.0 * delta)
-
-
-func _land() -> void:
-	velocity = Vector3.ZERO
-	SoundManager.play_sfx_at(&"slam", global_position)
-	spawn_puff(get_parent(), global_position + Vector3.UP * 0.2, Color(0.85, 0.82, 0.75), 16, 4.0)
-	_kill_landing_tween()
-	visual_root.rotation.x = 0.0
-	_landing_tween = create_tween()
-	_landing_tween.tween_property(visual_root, "scale", _base_visual_scale * Vector3(1.2, 0.7, 1.2), 0.08)
-	_landing_tween.tween_property(visual_root, "scale", _base_visual_scale, 0.3).set_trans(Tween.TRANS_BOUNCE)
-	_set_flight_phase(FlightPhase.READY)
-	start_cooldown()
-
-
-func _kill_landing_tween() -> void:
-	if _landing_tween != null and _landing_tween.is_valid():
-		_landing_tween.kill()
+func _reset_custom() -> void:
+	_used = false
+	_landed = false
+	_shadow = null

@@ -5,7 +5,12 @@ const VOICES_PER_EFFECT: int = 4
 const EFFECT_NAMES: Array[StringName] = [
 	&"aggro", &"attack", &"hit", &"respawn",
 	&"alert", &"puff", &"teleport", &"pop", &"whoosh", &"slam",
+	# Tells der Möbel-Fallen (immer gleich, nie von Deko-Möbeln):
+	&"creak", &"click", &"clack", &"whir", &"thump",
 ]
+## Anzahl gleichzeitiger 3D-Stimmen für positionale Effekte (play_sfx_at).
+const POSITIONAL_VOICES: int = 8
+const POSITIONAL_UNIT_SIZE: float = 6.0
 const BASE_VOLUME_DB: float = -4.0
 const FULL_VOLUME_DISTANCE: float = 6.0
 const MAX_HEARING_DISTANCE: float = 38.0
@@ -15,6 +20,9 @@ const MUSIC_TRACKS: Array[AudioStream] = [
 ]
 
 var _effect_players: Dictionary = {}
+var _effect_streams: Dictionary = {}
+var _positional_players: Array[AudioStreamPlayer3D] = []
+var _next_positional: int = 0
 var _music_player: AudioStreamPlayer
 var _music_track_index: int = 0
 
@@ -24,6 +32,7 @@ func _ready() -> void:
 	for effect_name: StringName in EFFECT_NAMES:
 		var voices: Array[AudioStreamPlayer] = []
 		var effect_stream: AudioStreamWAV = _make_effect(effect_name)
+		_effect_streams[effect_name] = effect_stream
 		var effect_player: AudioStreamPlayer
 		for voice_index: int in range(VOICES_PER_EFFECT):
 			effect_player = AudioStreamPlayer.new()
@@ -33,6 +42,15 @@ func _ready() -> void:
 			add_child(effect_player)
 			voices.append(effect_player)
 		_effect_players[effect_name] = voices
+
+	for voice_index: int in range(POSITIONAL_VOICES):
+		var positional: AudioStreamPlayer3D = AudioStreamPlayer3D.new()
+		positional.name = "PositionalVoice%d" % voice_index
+		positional.unit_size = POSITIONAL_UNIT_SIZE
+		positional.max_distance = MAX_HEARING_DISTANCE
+		positional.volume_db = BASE_VOLUME_DB + 2.0
+		add_child(positional)
+		_positional_players.append(positional)
 
 	_music_player = AudioStreamPlayer.new()
 	_music_player.name = "ShowroomMusic"
@@ -46,18 +64,26 @@ func play_sfx(effect_name: StringName) -> void:
 	_play_voice(effect_name, BASE_VOLUME_DB)
 
 
-## Plays an effect attenuated by the distance between the listener (camera or
-## player) and the world position of the emitter. Far-away enemies stay quiet.
+## Spielt einen Effekt positional an `world_position` (Pool aus AudioStreamPlayer3D):
+## Tells kommen hörbar aus der Richtung des Möbels. Ältester Kanal wird notfalls ersetzt.
 func play_sfx_at(effect_name: StringName, world_position: Vector3) -> void:
+	if not _effect_streams.has(effect_name):
+		push_warning("Unknown sound effect: %s" % effect_name)
+		return
 	var listener_position: Vector3 = _get_listener_position()
-	if listener_position == Vector3.INF:
-		_play_voice(effect_name, BASE_VOLUME_DB)
+	if listener_position != Vector3.INF and listener_position.distance_to(world_position) > MAX_HEARING_DISTANCE:
 		return
-	var distance: float = listener_position.distance_to(world_position)
-	if distance > MAX_HEARING_DISTANCE:
-		return
-	var attenuation: float = maxf(distance - FULL_VOLUME_DISTANCE, 0.0) * 0.75
-	_play_voice(effect_name, BASE_VOLUME_DB - attenuation)
+	var voice: AudioStreamPlayer3D = null
+	for candidate: AudioStreamPlayer3D in _positional_players:
+		if not candidate.playing:
+			voice = candidate
+			break
+	if voice == null:
+		voice = _positional_players[_next_positional]
+		_next_positional = (_next_positional + 1) % _positional_players.size()
+	voice.stream = _effect_streams[effect_name] as AudioStream
+	voice.global_position = world_position
+	voice.play()
 
 
 func _get_listener_position() -> Vector3:
@@ -160,6 +186,37 @@ func _make_effect(effect_name: StringName) -> AudioStreamWAV:
 				noise_filter_state += (white_noise - noise_filter_state) * 0.3
 				sample_value = sin(TAU * slam_frequency * time) * 0.7 * exp(-progress * 6.0)
 				sample_value += noise_filter_state * 0.6 * exp(-progress * 14.0)
+			&"creak":
+				# Holz-/Federknarzen: tiefes, ruckelndes Sägezahn-Kratzen mit Tonhöhen-Drift.
+				var creak_frequency: float = 95.0 + 40.0 * sin(TAU * 3.0 * time)
+				var saw: float = fposmod(creak_frequency * time, 1.0) * 2.0 - 1.0
+				var judder: float = 0.5 + 0.5 * signf(sin(TAU * 23.0 * time))
+				noise_filter_state += (white_noise - noise_filter_state) * 0.2
+				sample_value = (saw * 0.35 + noise_filter_state * 0.25) * judder
+				sample_value *= sin(PI * progress)
+			&"click":
+				# Leises Hebel-Klicken: zwei kurze, helle Impulse.
+				var click_time: float = fposmod(time, 0.07)
+				sample_value = sin(TAU * 2400.0 * time) * 0.35 * exp(-click_time * 160.0)
+				sample_value += white_noise * 0.15 * exp(-click_time * 220.0)
+				sample_value *= 1.0 if time < 0.14 else 0.0
+			&"clack":
+				# Metall-Klack des Klappstuhls: kurzer, hohler Doppelschlag.
+				var clack_time: float = fposmod(time, 0.09)
+				sample_value = sin(TAU * 820.0 * time) * 0.45 * exp(-clack_time * 70.0)
+				sample_value += sin(TAU * 1310.0 * time) * 0.2 * exp(-clack_time * 90.0)
+				sample_value *= 1.0 if time < 0.18 else 0.0
+			&"whir":
+				# Hochdrehendes Surren (Hocker kommt auf Touren).
+				var whir_frequency: float = lerpf(120.0, 520.0, progress * progress)
+				var whir_phase: float = TAU * whir_frequency * time
+				sample_value = (sin(whir_phase) * 0.3 + sin(whir_phase * 2.0) * 0.15) * (0.6 + 0.4 * sin(TAU * 30.0 * time))
+				sample_value *= minf(progress * 4.0, 1.0) * (1.0 - progress * 0.3)
+			&"thump":
+				# Dumpfer Mörser-Abschuss: tiefer Schlag + gedämpftes Rauschen.
+				noise_filter_state += (white_noise - noise_filter_state) * 0.08
+				sample_value = sin(TAU * lerpf(90.0, 45.0, progress) * time) * 0.8 * exp(-progress * 7.0)
+				sample_value += noise_filter_state * 1.2 * exp(-progress * 10.0)
 			_:
 				sample_value = sin(TAU * 180.0 * time) * 0.48 * pow(1.0 - progress, 2.0)
 		sample_value = clampf(sample_value, -1.0, 1.0)
@@ -195,4 +252,14 @@ func _effect_duration(effect_name: StringName) -> float:
 			return 0.3
 		&"slam":
 			return 0.38
+		&"creak":
+			return 0.45
+		&"click":
+			return 0.16
+		&"clack":
+			return 0.2
+		&"whir":
+			return 0.55
+		&"thump":
+			return 0.3
 	return 0.18

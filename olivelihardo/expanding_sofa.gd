@@ -1,138 +1,105 @@
-extends FurnitureEnemy
+extends "res://furniture_enemy.gd"
 class_name ExpandingSofa
-## Slow sofa that follows the player along the navmesh and, once close, inflates to
-## a huge blob that fills (and blocks) the corridor. Only the visuals and the touch
-## box grow - the physics body keeps its size so the sofa never clips into walls.
+## Aufblas-Sofa (VORBEIKOMMEN / Weg-Sperre). Sieht aus wie ein normales Sofa neben einem
+## schmalen Durchgang. Trigger im Durchgang -> Knarzen + leichtes Ausbeulen (Tell), dann
+## bläst es sich massiv auf, sperrt den Durchgang (echte Kollision) und zerquetscht, wer
+## darin steht. Nach swollen_time schrumpft es wieder.
+## Nur die Formen der CollisionShapes werden vergrössert (keine Skalierung des Körpers),
+## der Körper selbst bewegt sich nie -> er kann nichts durch Wände schieben.
 
-enum Phase { STALK, INFLATING, INFLATED, DEFLATING }
+## Endgrösse relativ zur normalen Grösse (x = Länge, y = Höhe, z = Tiefe).
+@export var expand_scale: Vector3 = Vector3(3.2, 1.6, 3.2)
+## Dauer des Aufblasens (s).
+@export var expand_time: float = 0.4
+## Wie lange es aufgebläht bleibt (s).
+@export var swollen_time: float = 8.0
+## Dauer des Zusammenschrumpfens (s, ungefährlich).
+@export var deflate_time: float = 1.0
+## true: Rückseite bleibt stehen, das Sofa wächst nur nach vorne (-Z) – ideal, um eine
+## Gasse zu verschliessen, ohne durch die Wand dahinter zu ragen.
+@export var grow_forward: bool = false
 
-## Width multiplier of the inflated sofa (depth grows by ~60 % of that).
-@export var expansion_scale: float = 3.0
-@export var inflate_range: float = 4.5
-@export var inflate_duration: float = 1.0
-@export var hold_duration: float = 2.2
-@export var deflate_duration: float = 0.6
-## How often the sofa may be "full" of itself without the player coming close.
-@export var max_stalk_time: float = 9.0
-
-var _phase: Phase = Phase.STALK
-var _phase_time: float = 0.0
-var _inflation: float = 0.0
-var _fit_scale: float = 1.0
-var _touch_shape: BoxShape3D
-var _base_touch_size: Vector3 = Vector3.ONE
-var _stalk_time: float = 0.0
-
-
-func _ready() -> void:
-	super._ready()
-	var shape_node: CollisionShape3D = touch_area.get_node_or_null("CollisionShape3D") as CollisionShape3D
-	if shape_node != null and shape_node.shape is BoxShape3D:
-		_touch_shape = (shape_node.shape as BoxShape3D).duplicate() as BoxShape3D
-		shape_node.shape = _touch_shape
-		_base_touch_size = _touch_shape.size
+var _body_shapes: Array[CollisionShape3D] = []
+var _touch_shape: CollisionShape3D
+var _base_sizes: Dictionary = {}
+var _base_positions: Dictionary = {}
 
 
-func reset_to_sleeping() -> void:
-	_set_phase(Phase.STALK)
-	_stalk_time = 0.0
-	_inflation = 0.0
-	_apply_inflation()
-	super.reset_to_sleeping()
+func _init() -> void:
+	tell_duration = 0.6 # Knarzen + Ausbeulen
+	cooldown_time = 1.0
+	give_up_time = 8.4
+	trigger_size = Vector3(2.6, 2.5, 1.6)
+	trigger_offset = Vector3(0.0, 1.25, -1.4)
 
 
-func execute_attack(delta: float) -> void:
-	_phase_time += delta
-	match _phase:
-		Phase.STALK:
-			_tick_stalk(delta)
-		Phase.INFLATING:
-			_stop_horizontal_motion(delta)
-			_extra_shake = 0.35 * (1.0 - _inflation)
-			_inflation = ease(clampf(_phase_time / inflate_duration, 0.0, 1.0), 0.45)
-			if _phase_time >= inflate_duration:
-				_inflation = 1.0
-				_set_phase(Phase.INFLATED)
-				SoundManager.play_sfx_at(&"slam", global_position)
-		Phase.INFLATED:
-			_stop_horizontal_motion(delta)
-			if _phase_time >= hold_duration:
-				_set_phase(Phase.DEFLATING)
-				SoundManager.play_sfx_at(&"puff", global_position)
-		Phase.DEFLATING:
-			_stop_horizontal_motion(delta)
-			_inflation = 1.0 - clampf(_phase_time / deflate_duration, 0.0, 1.0)
-			if _phase_time >= deflate_duration:
-				_inflation = 0.0
-				_set_phase(Phase.STALK)
-				_stalk_time = 0.0
-				start_cooldown()
-	_apply_inflation()
+func _default_visual() -> Array:
+	return [&"prop_sofa", [2.2, Color(0.24, 0.43, 0.42)]]
 
 
-func is_dangerous() -> bool:
-	return current_state == State.ATTACKING and _phase != Phase.DEFLATING
+func _setup() -> void:
+	give_up_time = expand_time + swollen_time
+	cooldown_time = deflate_time
+	_touch_shape = touch_area.get_child(0) as CollisionShape3D
+	for shape: CollisionShape3D in [$CollisionShape3D as CollisionShape3D, _touch_shape]:
+		# Eigene Kopie der Form, damit Instanzen sich nicht gegenseitig aufblasen.
+		shape.shape = shape.shape.duplicate() as BoxShape3D
+		_base_sizes[shape] = (shape.shape as BoxShape3D).size
+		_base_positions[shape] = shape.position
+	_body_shapes.append($CollisionShape3D as CollisionShape3D)
 
 
-func is_attack_committed() -> bool:
-	return _phase != Phase.STALK
+func _on_wake() -> void:
+	play_sfx(&"creak")
 
 
-func on_attack_started() -> void:
-	_set_phase(Phase.STALK)
-	_stalk_time = 0.0
+func _tell_process(_delta: float, t: float) -> void:
+	# Ausbeulen: pulsierend leicht dicker werden.
+	var bulge: float = 1.0 + absf(sin(t * 18.0)) * 0.07 * (t / tell_duration)
+	visual_root.transform = _home_visual_transform
+	visual_root.scale = Vector3(bulge, 1.0 + (bulge - 1.0) * 0.6, bulge)
 
 
-func on_cooldown_finished() -> void:
-	_set_phase(Phase.STALK)
-	_inflation = 0.0
-	_apply_inflation()
+func _on_attack_start() -> void:
+	super._on_attack_start()
+	play_sfx(&"pop")
 
 
-func _set_phase(new_phase: Phase) -> void:
-	_phase = new_phase
-	_phase_time = 0.0
+func _attack_process(_delta: float, t: float) -> void:
+	var progress: float = clampf(t / expand_time, 0.0, 1.0)
+	_apply_inflation(ease(progress, 0.4))
+	# Zerquetschen: nur solange aufgeblasen und der Spieler im Volumen steckt.
+	_dangerous = true
+	if t >= give_up_time:
+		finish_attack()
 
 
-func _tick_stalk(delta: float) -> void:
-	_stalk_time += delta
-	_move_toward_player(delta, move_speed)
-	if not is_instance_valid(player):
-		return
-	var close_enough: bool = _player_visible and _horizontal_distance(player.global_position) <= inflate_range
-	if close_enough or _stalk_time > max_stalk_time and _player_visible:
-		_begin_inflating()
+func finish_attack() -> void:
+	_enter(State.COOLDOWN) # Visual NICHT zurücksetzen, es schrumpft im Cooldown
 
 
-func _begin_inflating() -> void:
-	_fit_scale = _compute_fit_scale()
-	_set_phase(Phase.INFLATING)
-	SoundManager.play_sfx_at(&"puff", global_position)
-	spawn_puff(get_parent(), global_position + Vector3.UP * 0.4, Color(0.8, 0.9, 0.85), 10, 2.5)
+func _cooldown_process(_delta: float, t: float) -> bool:
+	var progress: float = clampf(t / deflate_time, 0.0, 1.0)
+	_apply_inflation(1.0 - ease(progress, 2.0))
+	return progress >= 1.0
 
 
-## Largest width multiplier that still fits between the surrounding walls.
-func _compute_fit_scale() -> float:
-	var fit: float = expansion_scale
-	var basis_x: Vector3 = global_transform.basis.x.normalized()
-	var origin: Vector3 = global_position + Vector3.UP * 0.6
-	var reach: float = 0.95 * expansion_scale + 0.2
-	for direction: Vector3 in [basis_x, -basis_x]:
-		var hit: Dictionary = _raycast_world(origin, origin + direction * reach)
-		if not hit.is_empty():
-			var hit_point: Vector3 = hit["position"]
-			fit = minf(fit, (hit_point.distance_to(origin) - 0.1) / 0.95)
-	return clampf(fit, 1.0, expansion_scale)
+## amount 0 = normal, 1 = voll aufgeblasen. Visual und Kollisionsformen wachsen gemeinsam
+## (Formen ab Bodenmitte, damit das Sofa nach oben statt in den Boden wächst).
+func _apply_inflation(amount: float) -> void:
+	var factor: Vector3 = Vector3.ONE.lerp(expand_scale, amount)
+	# Bei grow_forward alles so weit nach vorne schieben, dass die Rückseite fix bleibt.
+	var base_depth: float = (_base_sizes[_body_shapes[0]] as Vector3).z
+	var shift: Vector3 = Vector3(0.0, 0.0, -base_depth * (factor.z - 1.0) * 0.5) if grow_forward else Vector3.ZERO
+	visual_root.transform = _home_visual_transform
+	visual_root.scale = factor
+	visual_root.position += shift
+	for shape: CollisionShape3D in _base_sizes.keys():
+		var margin: float = 0.1 if shape == _touch_shape else 0.0
+		(shape.shape as BoxShape3D).size = (_base_sizes[shape] as Vector3) * factor + Vector3.ONE * margin * amount
+		shape.position = (_base_positions[shape] as Vector3) * factor + shift
 
 
-func _apply_inflation() -> void:
-	var width_scale: float = lerpf(1.0, _fit_scale, _inflation)
-	var depth_scale: float = 1.0 + (width_scale - 1.0) * 0.6
-	var height_scale: float = 1.0 + 0.25 * _inflation
-	visual_root.scale = _base_visual_scale * Vector3(width_scale, height_scale, depth_scale)
-	if _touch_shape != null:
-		_touch_shape.size = Vector3(
-			_base_touch_size.x * width_scale,
-			_base_touch_size.y * height_scale,
-			_base_touch_size.z * depth_scale
-		)
+func _reset_custom() -> void:
+	_apply_inflation(0.0)
+	visual_root.transform = _home_visual_transform

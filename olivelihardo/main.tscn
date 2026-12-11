@@ -3,21 +3,27 @@
 [ext_resource type="Script" uid="uid://bkp1j5ouu4m3x" path="res://player.gd" id="1_player"]
 [ext_resource type="Script" path="res://hud.gd" id="2_hud"]
 [ext_resource type="Texture2D" path="res://textures/upholstery_weave.svg" id="6_fabric"]
-[ext_resource type="Shader" path="res://shaders/toon_cel.gdshader" id="7_toon_shader"]
+[ext_resource type="Shader" path="res://shaders/realistic_surface.gdshader" id="7_toon_shader"]
 [ext_resource type="Script" path="res://showroom_level.gd" id="11_level"]
 
 [sub_resource type="ShaderMaterial" id="PlayerSkinMaterial"]
 shader = ExtResource("7_toon_shader")
+shader_parameter/use_vertex_color = false
+shader_parameter/surface_kind = 0
 shader_parameter/albedo_color = Color(0.24, 0.15, 0.1, 1)
 shader_parameter/use_albedo_texture = false
 
 [sub_resource type="ShaderMaterial" id="PlayerHairMaterial"]
 shader = ExtResource("7_toon_shader")
+shader_parameter/use_vertex_color = false
+shader_parameter/surface_kind = 3
 shader_parameter/albedo_color = Color(0.055, 0.035, 0.025, 1)
 shader_parameter/use_albedo_texture = false
 
 [sub_resource type="ShaderMaterial" id="PlayerShirtMaterial"]
 shader = ExtResource("7_toon_shader")
+shader_parameter/use_vertex_color = false
+shader_parameter/surface_kind = 3
 shader_parameter/albedo_color = Color(0.12, 0.45, 0.85, 1)
 shader_parameter/albedo_texture = ExtResource("6_fabric")
 shader_parameter/use_albedo_texture = true
@@ -25,11 +31,15 @@ shader_parameter/texture_scale = Vector2(3, 3)
 
 [sub_resource type="ShaderMaterial" id="PlayerPantsMaterial"]
 shader = ExtResource("7_toon_shader")
+shader_parameter/use_vertex_color = false
+shader_parameter/surface_kind = 3
 shader_parameter/albedo_color = Color(0.08, 0.16, 0.28, 1)
 shader_parameter/use_albedo_texture = false
 
 [sub_resource type="ShaderMaterial" id="PlayerShoeMaterial"]
 shader = ExtResource("7_toon_shader")
+shader_parameter/use_vertex_color = false
+shader_parameter/surface_kind = 0
 shader_parameter/albedo_color = Color(0.08, 0.065, 0.055, 1)
 shader_parameter/use_albedo_texture = false
 
@@ -67,18 +77,45 @@ size = Vector3(0.3, 0.14, 0.4)
 background_mode = 1
 background_color = Color(0.68, 0.77, 0.84, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.9, 0.84, 0.76, 1)
-ambient_light_energy = 0.5
-reflected_light_source = 1
-tonemap_mode = 2
+ambient_light_color = Color(0.86, 0.84, 0.8, 1)
+ambient_light_energy = 0.4
+reflected_light_source = 2
+tonemap_mode = 3
+tonemap_exposure = 0.95
+tonemap_white = 3.5
+ssr_enabled = true
+ssr_max_steps = 48
+ssr_fade_in = 0.2
+ssr_fade_out = 2.5
+ssr_depth_tolerance = 0.3
+ssao_enabled = true
+ssao_radius = 1.4
+ssao_intensity = 1.8
+ssao_power = 1.4
+ssao_detail = 0.6
+ssao_light_affect = 0.15
+glow_enabled = true
+glow_intensity = 0.45
+glow_strength = 0.9
+glow_bloom = 0.04
+glow_hdr_threshold = 1.1
+fog_enabled = true
+fog_light_color = Color(0.85, 0.82, 0.78, 1)
+fog_density = 0.0015
+fog_sky_affect = 0.0
+adjustment_enabled = true
+adjustment_contrast = 1.1
+adjustment_saturation = 1.2
 
 [node name="Main" type="Node3D" unique_id=411964863]
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
 rotation = Vector3(-1.0, -0.55, 0)
-light_color = Color(1, 0.92, 0.8, 1)
-light_energy = 1.0
+light_color = Color(1, 0.93, 0.82, 1)
+light_energy = 1.45
+light_angular_distance = 0.8
 shadow_enabled = true
+shadow_blur = 1.4
 directional_shadow_max_distance = 60.0
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
@@ -99,6 +136,7 @@ shape = SubResource("PlayerShape")
 position = Vector3(0, 8.5, 7.5)
 rotation = Vector3(-0.837758, 0, 0)
 fov = 60.0
+near = 0.5
 
 [node name="VisualRoot" type="Node3D" parent="Player"]
 rotation = Vector3(0, -1.5708, 0)

@@ -5,7 +5,7 @@ extends Node3D
 ## - Jedes begehbare/blockierende Objekt bekommt einen StaticBody3D mit exakt
 ##   anliegenden CollisionShape3D-Knoten (Quader oder konvexe Keile für Treppen/Rampen).
 
-const TOON_SHADER: Shader = preload("res://shaders/toon_cel.gdshader")
+const SURFACE_SHADER: Shader = preload("res://shaders/realistic_surface.gdshader")
 const WOOD_TEXTURE: Texture2D = preload("res://textures/oak_grain.svg")
 const TILE_TEXTURE: Texture2D = preload("res://textures/cream_tile.svg")
 const FABRIC_TEXTURE: Texture2D = preload("res://textures/upholstery_weave.svg")
@@ -47,16 +47,22 @@ var _prop_xf: Transform3D = Transform3D.IDENTITY
 var _prop_name: String = ""
 var _prop_yaw: float = 0.0
 var _world_root: Node3D
+## Sperrzonen (Rechtecke x/z + Bodenhöhe): solange `reserve_active`, werden Props/Deko/Gegner,
+## deren Ursprung darin liegt, komplett ausgelassen (Platz für die Fallen-Gassen am Kundenweg).
+var reserved_zones: Array[Dictionary] = []
+var reserve_active: bool = false
+var _suppressed: bool = false
+var _box_counter: int = 0
 
 
 func init_kit() -> void:
 	_world_root = Node3D.new()
 	_world_root.name = "Geometry"
 	add_child(_world_root)
-	_materials[Tex.NONE] = _make_toon_material(null, 1.0)
-	_materials[Tex.WOOD] = _make_toon_material(WOOD_TEXTURE, TEXTURE_SCALE[Tex.WOOD])
-	_materials[Tex.TILE] = _make_toon_material(TILE_TEXTURE, TEXTURE_SCALE[Tex.TILE])
-	_materials[Tex.FABRIC] = _make_toon_material(FABRIC_TEXTURE, TEXTURE_SCALE[Tex.FABRIC])
+	_materials[Tex.NONE] = _make_surface_material(null, 1.0, 0)
+	_materials[Tex.WOOD] = _make_surface_material(WOOD_TEXTURE, TEXTURE_SCALE[Tex.WOOD], 1)
+	_materials[Tex.TILE] = _make_surface_material(TILE_TEXTURE, TEXTURE_SCALE[Tex.TILE], 2)
+	_materials[Tex.FABRIC] = _make_surface_material(FABRIC_TEXTURE, TEXTURE_SCALE[Tex.FABRIC], 3)
 	var glow: StandardMaterial3D = StandardMaterial3D.new()
 	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	glow.vertex_color_use_as_albedo = true
@@ -64,9 +70,11 @@ func init_kit() -> void:
 	_materials[Tex.GLOW] = glow
 
 
-func _make_toon_material(texture: Texture2D, texture_scale: float) -> ShaderMaterial:
+## surface_kind: 0 Lack/Kunststoff, 1 Holz, 2 Fliesen, 3 Stoff (siehe realistic_surface.gdshader).
+func _make_surface_material(texture: Texture2D, texture_scale: float, surface_kind: int) -> ShaderMaterial:
 	var material: ShaderMaterial = ShaderMaterial.new()
-	material.shader = TOON_SHADER
+	material.shader = SURFACE_SHADER
+	material.set_shader_parameter("surface_kind", surface_kind)
 	material.set_shader_parameter("use_vertex_color", true)
 	material.set_shader_parameter("use_albedo_texture", texture != null)
 	material.set_shader_parameter("texture_scale", Vector2(texture_scale, texture_scale))
@@ -77,12 +85,23 @@ func _make_toon_material(texture: Texture2D, texture_scale: float) -> ShaderMate
 
 # ---------------------------------------------------------------- Props / Collision
 
+func is_reserved(position: Vector3) -> bool:
+	if not reserve_active:
+		return false
+	for zone: Dictionary in reserved_zones:
+		if absf(position.y - (zone["y"] as float)) < 1.0 and (zone["rect"] as Rect2).has_point(Vector2(position.x, position.z)):
+			return true
+	return false
+
+
 func begin_prop(prop_name: String, position: Vector3, yaw: float = 0.0) -> StaticBody3D:
+	_suppressed = is_reserved(position)
 	_prop_body = StaticBody3D.new()
 	_prop_body.name = prop_name
 	_prop_body.position = position
 	_prop_body.rotation.y = yaw
-	_world_root.add_child(_prop_body)
+	if not _suppressed:
+		_world_root.add_child(_prop_body)
 	_prop_xf = Transform3D(Basis(Vector3.UP, yaw), position)
 	_prop_name = prop_name
 	_prop_yaw = yaw
@@ -91,6 +110,7 @@ func begin_prop(prop_name: String, position: Vector3, yaw: float = 0.0) -> Stati
 
 ## Wie begin_prop(), aber ohne Körper: nur für rein dekorative Teile (Teppiche, Bilder, Schilder).
 func begin_decor(position: Vector3, yaw: float = 0.0) -> void:
+	_suppressed = is_reserved(position)
 	_prop_body = null
 	_prop_xf = Transform3D(Basis(Vector3.UP, yaw), position)
 	_prop_name = "Decor"
@@ -98,6 +118,9 @@ func begin_decor(position: Vector3, yaw: float = 0.0) -> void:
 
 
 func end_prop() -> void:
+	if _suppressed and _prop_body != null and _prop_body.get_parent() == null:
+		_prop_body.free()
+	_suppressed = false
 	_prop_body = null
 	_prop_xf = Transform3D.IDENTITY
 	_prop_name = ""
@@ -105,6 +128,8 @@ func end_prop() -> void:
 
 
 func col_box(local_center: Vector3, size: Vector3) -> void:
+	if _suppressed:
+		return
 	var shape: BoxShape3D = BoxShape3D.new()
 	shape.size = size
 	var node: CollisionShape3D = CollisionShape3D.new()
@@ -116,6 +141,8 @@ func col_box(local_center: Vector3, size: Vector3) -> void:
 
 
 func col_cylinder(local_base: Vector3, radius: float, height: float) -> void:
+	if _suppressed:
+		return
 	var shape: CylinderShape3D = CylinderShape3D.new()
 	shape.radius = radius
 	shape.height = height
@@ -133,6 +160,8 @@ func col_cylinder(local_base: Vector3, radius: float, height: float) -> void:
 
 ## Konvexer Keil: Profil als (z, y)-Punkte, entlang X von x0 bis x1 extrudiert.
 func col_prism(profile: PackedVector2Array, x0: float, x1: float) -> void:
+	if _suppressed:
+		return
 	var points: PackedVector3Array = PackedVector3Array()
 	var low: Vector3 = Vector3(INF, INF, INF)
 	var high: Vector3 = Vector3(-INF, -INF, -INF)
@@ -175,9 +204,18 @@ func add_box(
 	yaw: float = 0.0,
 	tilt: Vector3 = Vector3.ZERO
 ) -> void:
+	if _suppressed:
+		return
 	var local_basis: Basis = Basis.from_euler(Vector3(tilt.x, yaw + tilt.y, tilt.z))
 	var xf: Transform3D = _prop_xf * Transform3D(local_basis, center)
 	var half: Vector3 = size * 0.5
+	# Gegen Z-Fighting: jede Box wird minimal (0–3.75 mm, 16 Stufen) und von Box zu Box verschieden
+	# eingerückt. So liegen bündige Flächen verschiedener Teile (z. B. Regalbrett/Pfosten)
+	# nie exakt in derselben Ebene. Dünne Teile (Teppiche) werden höchstens um 4 % eingerückt.
+	_box_counter += 1
+	var level: int = (_box_counter * 7 + int(size.x * 1009.0) + int(size.y * 917.0) + int(size.z * 811.0)) % 16
+	var inset: float = minf(float(level) * 0.00025, size[size.min_axis_index()] * 0.04)
+	half -= Vector3.ONE * inset
 	var batch: BatchData = _batch_for(xf.origin, tex)
 	for face: Array in FACE_AXES:
 		var normal: Vector3 = face[0]
@@ -207,6 +245,8 @@ func add_cylinder(
 	sides: int = 10,
 	tilt: Vector3 = Vector3.ZERO
 ) -> void:
+	if _suppressed:
+		return
 	var xf: Transform3D = _prop_xf * Transform3D(Basis.from_euler(tilt), base)
 	var batch: BatchData = _batch_for(xf.origin + Vector3(0.0, height * 0.5, 0.0), tex)
 	var slope: float = (radius_bottom - radius_top) / maxf(height, 0.001)
@@ -249,6 +289,8 @@ func add_sphere(
 	rings: int = 5,
 	sides: int = 9
 ) -> void:
+	if _suppressed:
+		return
 	var xf: Transform3D = _prop_xf * Transform3D(Basis.IDENTITY, center)
 	var batch: BatchData = _batch_for(xf.origin, tex)
 	for ring: int in range(rings):
@@ -288,6 +330,8 @@ func add_prism(
 	color: Color,
 	tex: int = Tex.NONE
 ) -> void:
+	if _suppressed:
+		return
 	var count: int = profile.size()
 	var center_2d: Vector2 = Vector2.ZERO
 	for corner: Vector2 in profile:
@@ -423,6 +467,8 @@ func add_label(
 	pitch: float = 0.0,
 	max_width: float = 0.0
 ) -> Label3D:
+	if _suppressed:
+		return null
 	if max_width > 0.0:
 		# Shrink the text so it never spills over the board it sits on.
 		var text_width: float = ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
@@ -445,6 +491,8 @@ func add_label(
 
 
 func add_omni(local_position: Vector3, color: Color, light_range: float, energy: float) -> void:
+	if _suppressed:
+		return
 	var light: OmniLight3D = OmniLight3D.new()
 	light.position = _prop_xf * local_position
 	light.light_color = color
@@ -461,6 +509,8 @@ func add_texture_panel(
 	size: Vector2,
 	tint: Color = Color.WHITE
 ) -> void:
+	if _suppressed:
+		return
 	var material: StandardMaterial3D = StandardMaterial3D.new()
 	material.albedo_texture = texture
 	material.albedo_color = tint

@@ -7,12 +7,6 @@ signal navigation_ready
 
 const CHECKPOINT_SCRIPT: Script = preload("res://checkpoint.gd")
 const EXIT_SCRIPT: Script = preload("res://exit_zone.gd")
-## Unsichtbare Wände: halbe Breite des Kundenwegs, Höhe, Dicke, Durchgänge (Abstand und Breite).
-const CORRIDOR_HALF_WIDTH: float = 2.0
-const INVISIBLE_WALL_HEIGHT: float = 4.0
-const INVISIBLE_WALL_THICKNESS: float = 0.4
-const OPENING_WIDTH: float = 2.6
-const OPENING_SPACING: float = 9.0
 const WELCOME_TEXTURE: Texture2D = preload("res://textures/store_welcome.svg")
 const SALE_TEXTURE: Texture2D = preload("res://textures/store_sale.svg")
 
@@ -120,6 +114,9 @@ func _ready() -> void:
 	_build_edge_railings()
 	_build_dividers()
 	_build_wall_decor()
+	_build_trap_stations()
+	# Raum-Deko, die in einer Fallen-Gasse landen würde, wird ausgelassen.
+	reserve_active = true
 	_dress_wohnen()
 	_dress_kueche()
 	_dress_schlafen()
@@ -127,10 +124,10 @@ func _ready() -> void:
 	_dress_lager()
 	_dress_outer_walls()
 	_scatter_filler()
+	reserve_active = false
 	_build_gate_and_exit()
 	_build_route_markings()
 	_build_checkpoints()
-	_build_invisible_walls()
 	flush_batches()
 	_bake_navigation()
 	_spawn_enemies()
@@ -644,6 +641,334 @@ func _scatter_filler() -> void:
 			placed += 1
 
 
+# ---------------------------------------------------------------- Fallen-Gassen am Kundenweg
+## Entlang des gelben Teppichs entstehen alle ~10 m "Gassen": links und rechts niedrige Regale
+## (echte, sichtbare Wände), dazwischen identische Möbel – eines oder zwei davon sind Fallen,
+## deren Trigger direkt auf dem Teppich liegen. Man kommt nur durch, wenn man ausweicht.
+## Koordinaten einer Gasse: u = entlang des Wegs (0 … STATION_LENGTH), v = quer (0 = Teppichmitte).
+
+enum Station { FOLDING_SLALOM, CHAIR_ALLEY, SOFA_PINCH, STOOL_BAR, ARMCHAIR_DROP, RECLINER_ROW }
+
+const STATION_CYCLE: Array[int] = [
+	Station.FOLDING_SLALOM, Station.CHAIR_ALLEY, Station.SOFA_PINCH,
+	Station.STOOL_BAR, Station.ARMCHAIR_DROP, Station.RECLINER_ROW,
+]
+const STATION_LENGTH: float = 7.0
+const STATION_GAP: float = 3.0
+## Abstand zu Kurven/Treppen am Segmentende.
+const STATION_END_MARGIN: float = 2.0
+## Mittellinie der niedrigen Gassen-Regale (quer zum Weg).
+const AISLE_WALL_V: float = 2.75
+const AISLE_WALL_HEIGHT: float = 1.5
+const AISLE_WALL_DEPTH: float = 0.55
+## Um Checkpoints bleibt immer eine sichere Zone frei.
+const CHECKPOINT_SAFE_RADIUS: float = 4.5
+
+var stations: Array[Dictionary] = []
+
+
+func _build_trap_stations() -> void:
+	var station_index: int = 0
+	for band: int in range(ROUTES.size()):
+		var polyline: Array = ROUTES[band]
+		var floor_y: float = band_y(band)
+		for segment: int in range(polyline.size() - 1):
+			var a: Vector2 = polyline[segment]
+			var b: Vector2 = polyline[segment + 1]
+			var length: float = a.distance_to(b)
+			var along: Vector2 = (b - a) / length
+			# Gassen von vorne nach hinten einpassen; wo es nicht passt (Checkpoint, Struktur),
+			# in 0.5-m-Schritten weiterrutschen.
+			var u: float = STATION_END_MARGIN
+			while u + STATION_LENGTH <= length - STATION_END_MARGIN:
+				var station: Dictionary = {
+					"type": STATION_CYCLE[station_index % STATION_CYCLE.size()],
+					"index": station_index, "band": band, "y": floor_y,
+					"origin": a + along * u, "along": along, "across": Vector2(-along.y, along.x),
+				}
+				if _plan_station(station):
+					_build_station(station)
+					stations.append(station)
+					station_index += 1
+					u += STATION_LENGTH + STATION_GAP
+				else:
+					u += 0.5
+		_build_mortar_podium(band)
+
+
+## Prüft Platz (Struktur wie Regalwände/Treppen) und Checkpoint-Abstand; reserviert die Fläche.
+func _plan_station(station: Dictionary) -> bool:
+	var band: int = station["band"]
+	var start: Vector2 = _sv(station, 0.0, 0.0)
+	var end: Vector2 = _sv(station, STATION_LENGTH, 0.0)
+	for checkpoint: Dictionary in CHECKPOINTS:
+		if checkpoint["band"] != band:
+			continue
+		var cp: Vector2 = Vector2(checkpoint["x"] as float, checkpoint["z"] as float)
+		if cp.distance_to(Geometry2D.get_closest_point_to_segment(cp, start, end)) < CHECKPOINT_SAFE_RADIUS:
+			return false
+	if not _station_rect_free(station, -1.25, 1.25):
+		return false # Teppich selbst blockiert
+	station["side_free"] = {1: _station_rect_free(station, 1.25, AISLE_WALL_V + 0.4),
+		-1: _station_rect_free(station, -(AISLE_WALL_V + 0.4), -1.25)}
+	var corners: Array[Vector2] = [_sv(station, -0.6, -3.4), _sv(station, STATION_LENGTH + 0.6, 3.4)]
+	reserved_zones.append({"y": station["y"], "rect": Rect2(corners[0], Vector2.ZERO).expand(corners[1])})
+	return true
+
+
+func _station_rect_free(station: Dictionary, v_from: float, v_to: float) -> bool:
+	var p0: Vector2 = _sv(station, 0.0, v_from)
+	var p1: Vector2 = _sv(station, STATION_LENGTH, v_to)
+	var rect: Rect2 = Rect2(p0, Vector2.ZERO).expand(p1)
+	return _spot_free(rect.get_center(), rect.size * 0.5, station["y"] as float)
+
+
+func _build_station(station: Dictionary) -> void:
+	var mirror: float = 1.0 if (station["index"] as int) % 2 == 0 else -1.0
+	match station["type"] as int:
+		Station.FOLDING_SLALOM:
+			_station_walls(station, [1, -1])
+			_station_folding_slalom(station, mirror)
+		Station.CHAIR_ALLEY:
+			_station_walls(station, [1, -1])
+			_station_chair_alley(station, mirror)
+		Station.SOFA_PINCH:
+			_station_walls(station, [1, -1])
+			_station_sofa_pinch(station, mirror)
+		Station.STOOL_BAR:
+			var bar_side: float = mirror if _side_free(station, mirror) else -mirror
+			_station_walls(station, [-int(bar_side)])
+			_station_stool_bar(station, bar_side)
+		Station.ARMCHAIR_DROP:
+			_station_walls(station, [1, -1])
+			_station_armchair_drop(station)
+		Station.RECLINER_ROW:
+			var row_side: float = mirror if _side_free(station, mirror) else -mirror
+			_station_walls(station, [-int(row_side)])
+			_station_recliner_row(station, row_side)
+
+
+## Klappstuhl-Slalom: Klappstühle stehen versetzt AUF dem Teppich, zwei davon schnappen zu,
+## sobald man an ihrer offenen Seite vorbeigeht.
+func _station_folding_slalom(station: Dictionary, mirror: float) -> void:
+	var traps: Array = [1, 3] if mirror > 0.0 else [0, 2]
+	for index: int in range(4):
+		var side: float = mirror if index % 2 == 0 else -mirror
+		var u: float = 1.0 + index * 1.7
+		var pos: Vector3 = _sw(station, u, side * 0.55)
+		var yaw: float = _face_carpet_yaw(station, side) # Front zeigt zur freien Lücke
+		if index in traps:
+			var props: Dictionary = {"lunge_radius": 2.0, "lunge_distance": 0.9}
+			# Trigger 1.6 m VOR dem Stuhl: wer weiterläuft, ist beim Zuschnappen genau davor.
+			props.merge(_trigger_props(station, pos, yaw, u - 1.6, -side * 1.35, 1.6, 2.4, 2.0))
+			_station_enemy(station, &"folding", pos, yaw, props, [&"prop_folding_chair", [C_ENEMY_FOLDING]])
+		else:
+			prop_folding_chair(pos, yaw, C_ENEMY_FOLDING)
+
+
+## Bürostuhl-Gasse: auf beiden Seiten Bürostühle mit Blick zum Teppich; einer (in langen
+## Gassen zwei) schiesst quer über den Weg.
+func _station_chair_alley(station: Dictionary, mirror: float) -> void:
+	var enemy_slots: Dictionary = {Vector2(4, mirror): true}
+	if (station["index"] as int) % 3 == 1:
+		enemy_slots[Vector2(1, -mirror)] = true
+	for side: float in [1.0, -1.0]:
+		if not _side_free(station, side):
+			continue
+		for index: int in range(5):
+			var u: float = 0.9 + index * 1.3
+			var pos: Vector3 = _sw(station, u, side * 1.75)
+			var yaw: float = _face_carpet_yaw(station, side)
+			if enemy_slots.has(Vector2(index, side)):
+				var trigger_u: float = clampf(u - 1.0, 1.5, STATION_LENGTH - 1.5)
+				_station_enemy(station, &"chair", pos, yaw, _trigger_props(station, pos, yaw, trigger_u, 0.0, 3.0, 2.6, 2.5), [&"prop_office_chair", []])
+			else:
+				prop_office_chair(pos, yaw)
+
+
+## Sofa-Engstelle: zwei Sofas gegenüber; eines bläst sich nach vorne auf und verschliesst die Gasse.
+func _station_sofa_pinch(station: Dictionary, mirror: float) -> void:
+	var trap_side: float = mirror if _side_free(station, mirror) else -mirror
+	if not _side_free(station, trap_side):
+		_station_folding_slalom(station, mirror) # kein Platz für Sofas: Slalom stattdessen
+		return
+	var u: float = STATION_LENGTH * 0.5
+	var pos: Vector3 = _sw(station, u, trap_side * 1.75)
+	var yaw: float = _face_carpet_yaw(station, trap_side)
+	var props: Dictionary = {"grow_forward": true, "expand_scale": Vector3(1.35, 1.35, 3.6), "swollen_time": 4.0}
+	# Knarzen 4.5 m vor dem Sofa: wer weiterläuft, steckt beim Aufblasen mittendrin.
+	props.merge(_trigger_props(station, pos, yaw, u - 4.5, 0.0, 2.0, 3.0, 2.5))
+	_station_enemy(station, &"sofa", pos, yaw, props, [&"prop_sofa", [2.2, C_ENEMY_SOFA]])
+	_price_tag(pos, yaw, "899.-")
+	if _side_free(station, -trap_side):
+		var twin: Vector3 = _sw(station, u, -trap_side * 1.75)
+		var twin_yaw: float = _face_carpet_yaw(station, -trap_side)
+		prop_sofa(twin, twin_yaw, 2.2, C_ENEMY_SOFA)
+		_price_tag(twin, twin_yaw, "899.-")
+
+
+## Bar-Theke: Hocker zwischen Theke und Teppich; einer wirbelt im Zickzack quer durch die Gasse.
+func _station_stool_bar(station: Dictionary, side: float) -> void:
+	var counter_yaw: float = _along_yaw(station) + (0.0 if side > 0.0 else PI)
+	begin_prop("BarCounter", _sw(station, STATION_LENGTH * 0.5, side * 2.75), counter_yaw)
+	add_box(Vector3(0.0, 0.5, 0.0), Vector3(STATION_LENGTH - 0.4, 1.0, 0.6), C_WOOD, Tex.WOOD)
+	add_box(Vector3(0.0, 1.03, -0.05), Vector3(STATION_LENGTH - 0.2, 0.06, 0.75), C_CREAM)
+	col_box(Vector3(0.0, 0.53, 0.0), Vector3(STATION_LENGTH - 0.2, 1.06, 0.75))
+	end_prop()
+	var enemy_indices: Array = [2] if (station["index"] as int) % 2 == 0 else [1, 3]
+	for index: int in range(5):
+		var u: float = 0.5 + index * 1.5
+		var pos: Vector3 = _sw(station, u, side * 1.75)
+		if index in enemy_indices:
+			var yaw: float = _face_carpet_yaw(station, side)
+			# Surren ~3.5 m vor dem Hocker, dann schiesst er im 1.2-s-Takt quer über den Teppich
+			# und zurück (wie ein Kolben). Wer weiterläuft, wird erwischt; wer den Takt abwartet, nicht.
+			var props: Dictionary = {"amplitude": 0.5, "reach": 3.2, "period": 1.2, "pass_count": 4,
+				"trigger_radius": 0.0, "damage_radius": 0.8}
+			props.merge(_trigger_props(station, pos, yaw, u - 3.4, 0.0, 3.0, 3.0, 2.5))
+			_station_enemy(station, &"stool", pos, yaw, props, [&"prop_stool", [0.72, C_ENEMY_STOOL]])
+		else:
+			prop_stool(pos, 0.72, C_ENEMY_STOOL)
+
+
+## Sessel-Abwurfzone: über dem Teppich lauern zwei unsichtbare Flugsessel (Schatten = Warnung).
+func _station_armchair_drop(station: Dictionary) -> void:
+	for side: float in [1.0, -1.0]:
+		if not _side_free(station, side):
+			continue
+		for u: float in [0.9, STATION_LENGTH - 0.9]:
+			prop_armchair(_sw(station, u, side * 1.8), _face_carpet_yaw(station, side), C_ENEMY_ARMCHAIR)
+	for u: float in [2.4, 4.8]:
+		var pos: Vector3 = _sw(station, u, 0.0)
+		var yaw: float = _along_yaw(station)
+		# Fällt auf die eigene Stelle. Trigger-Streifen 1–6.4 m davor: wer am Anfang hineinläuft
+		# und weitergeht, ist nach Tell + Sturz (1.25 s bei 5 m/s ≈ 6 m) genau unter dem Sessel.
+		var props: Dictionary = {"drop_on_self": true}
+		props.merge(_trigger_props(station, pos, yaw, u - 3.7, 0.0, 5.4, 3.2, 3.0))
+		_station_enemy(station, &"armchair", pos, yaw, props, [&"prop_armchair", [C_ENEMY_ARMCHAIR]])
+
+
+## Fernsehsessel-Reihe: ein Sessel verschwindet beim Vorbeigehen und taucht hinter einem auf.
+func _station_recliner_row(station: Dictionary, side: float) -> void:
+	var row_wall: Vector3 = _sw(station, STATION_LENGTH * 0.5, side * 3.05)
+	prop_shelf_run(row_wall, _along_yaw(station) + (0.0 if side > 0.0 else PI), STATION_LENGTH, AISLE_WALL_HEIGHT, 1, AISLE_WALL_DEPTH)
+	for index: int in range(3):
+		var u: float = 1.0 + index * 2.5
+		var pos: Vector3 = _sw(station, u, side * 2.0)
+		var yaw: float = _face_carpet_yaw(station, side)
+		if index == 1:
+			_station_enemy(station, &"recliner", pos, yaw, _trigger_props(station, pos, yaw, u, 0.0, 1.6, 4.6, 2.5), [&"prop_recliner_static", [C_ENEMY_RECLINER]])
+		else:
+			prop_recliner_static(pos, yaw, C_ENEMY_RECLINER)
+
+
+## Am Ende des längsten Wegstücks jeder Ebene: Mörser-Sofa auf einem Podest, schiesst den Weg entlang.
+func _build_mortar_podium(band: int) -> void:
+	var polyline: Array = ROUTES[band]
+	var best: int = -1
+	var best_length: float = 13.9
+	for segment: int in range(polyline.size() - 2):
+		var length: float = (polyline[segment] as Vector2).distance_to(polyline[segment + 1])
+		if length > best_length:
+			best_length = length
+			best = segment
+	if best < 0:
+		return
+	var a: Vector2 = polyline[best]
+	var b: Vector2 = polyline[best + 1]
+	var along: Vector2 = (b - a).normalized()
+	var next_dir: Vector2 = ((polyline[best + 2] as Vector2) - b).normalized()
+	var floor_y: float = band_y(band)
+	var candidates: Array[Vector2] = []
+	for back: float in [2.2, -1.0, -3.0, -5.0]:
+		for side_distance: float in [2.8, 3.5]:
+			for side_sign: float in [-1.0, 1.0]:
+				candidates.append(b + along * back + next_dir * side_sign * side_distance)
+	for spot: Vector2 in candidates:
+		if _route_distance(spot, band) < 2.4 or not _spot_free(spot, Vector2(1.6, 1.6), floor_y):
+			continue
+		var yaw: float = atan2(along.x, along.y) # Front (-Z) blickt den Weg zurück
+		solid_box("MortarPodium", Vector3(spot.x, floor_y + 0.4, spot.y), Vector3(2.8, 0.8, 1.6), C_WOOD_DARK, Tex.WOOD)
+		var pos: Vector3 = Vector3(spot.x, floor_y + 0.8, spot.y)
+		var center: Vector2 = b - along * 7.5
+		var basis_inv: Basis = Basis(Vector3.UP, yaw).inverse()
+		var offset: Vector3 = basis_inv * (Vector3(center.x, floor_y, center.y) - pos)
+		offset.y = -0.8 + 2.5
+		var local_along: Vector3 = basis_inv * Vector3(along.x, 0.0, along.y)
+		var size: Vector3 = Vector3(absf(local_along.x) * 13.0 + absf(local_along.z) * 6.0, 5.0, absf(local_along.z) * 13.0 + absf(local_along.x) * 6.0)
+		request_enemy(&"mortar", pos, yaw, "", [], {"trigger_offset": offset, "trigger_size": size,
+			"volley_count": 3, "shots_per_volley": 2, "visual_builder": &"prop_sofa", "visual_args": [2.2, C_ENEMY_MORTAR]})
+		reserved_zones.append({"y": floor_y, "rect": Rect2(spot - Vector2(1.8, 1.8), Vector2(3.6, 3.6))})
+		return
+
+
+# --- Hilfsfunktionen der Gassen
+
+## Gassen-Koordinaten (u, v) -> Welt (x, z).
+func _sv(station: Dictionary, u: float, v: float) -> Vector2:
+	return (station["origin"] as Vector2) + (station["along"] as Vector2) * u + (station["across"] as Vector2) * v
+
+
+func _sw(station: Dictionary, u: float, v: float) -> Vector3:
+	var point: Vector2 = _sv(station, u, v)
+	return Vector3(point.x, station["y"] as float, point.y)
+
+
+## Drehung, mit der ein Möbel auf Seite `side` (Vorderseite = lokal -Z) zum Teppich blickt.
+func _face_carpet_yaw(station: Dictionary, side: float) -> float:
+	var across: Vector2 = station["across"]
+	return atan2(across.x * side, across.y * side)
+
+
+## Drehung, bei der lokal +X entlang des Wegs zeigt (für Regale/Theken).
+func _along_yaw(station: Dictionary) -> float:
+	var along: Vector2 = station["along"]
+	return atan2(-along.y, along.x)
+
+
+func _side_free(station: Dictionary, side: float) -> bool:
+	return (station["side_free"] as Dictionary)[int(side)]
+
+
+## Niedrige Regale als Gassenwände (nur dort, wo keine Struktur steht).
+func _station_walls(station: Dictionary, sides: Array) -> void:
+	for side_value: Variant in sides:
+		var side: float = float(side_value)
+		if not _side_free(station, side):
+			continue
+		var pos: Vector3 = _sw(station, STATION_LENGTH * 0.5, side * AISLE_WALL_V)
+		var yaw: float = _along_yaw(station) + (0.0 if side > 0.0 else PI)
+		prop_shelf_run(pos, yaw, STATION_LENGTH, AISLE_WALL_HEIGHT, (station["index"] as int) % 4, AISLE_WALL_DEPTH)
+
+
+## Trigger-Box in Gassen-Koordinaten (Mitte u/v, Länge entlang, Breite quer) -> lokale Gegner-Exports.
+func _trigger_props(station: Dictionary, enemy_pos: Vector3, enemy_yaw: float, u: float, v: float,
+		size_along: float, size_across: float, height: float) -> Dictionary:
+	var basis_inv: Basis = Basis(Vector3.UP, enemy_yaw).inverse()
+	var offset: Vector3 = basis_inv * (_sw(station, u, v) - enemy_pos)
+	offset.y = height * 0.5
+	var along: Vector2 = station["along"]
+	var local_along: Vector3 = basis_inv * Vector3(along.x, 0.0, along.y)
+	var size: Vector3 = Vector3(
+		absf(local_along.x) * size_along + absf(local_along.z) * size_across, height,
+		absf(local_along.z) * size_along + absf(local_along.x) * size_across)
+	return {"trigger_offset": offset, "trigger_size": size}
+
+
+func _station_enemy(_station: Dictionary, kind: StringName, pos: Vector3, yaw: float, props: Dictionary, visual: Array) -> void:
+	var all_props: Dictionary = props.duplicate()
+	all_props["visual_builder"] = visual[0]
+	all_props["visual_args"] = visual[1]
+	request_enemy(kind, pos, yaw, "", [], all_props)
+
+
+func _price_tag(furniture_pos: Vector3, yaw: float, text: String) -> void:
+	begin_decor(furniture_pos + Basis(Vector3.UP, yaw) * Vector3(0.8, 0.72, -0.55), yaw)
+	add_box(Vector3.ZERO, Vector3(0.34, 0.2, 0.03), C_CREAM)
+	add_label(text, Vector3(0.0, 0.0, -0.02), PI, 0.0035, C_CHARCOAL, C_CREAM, 72)
+	end_prop()
+
+
 # ---------------------------------------------------------------- Tor, Ausgang, Wegmarkierung
 
 func _build_gate_and_exit() -> void:
@@ -745,61 +1070,6 @@ func _build_checkpoints() -> void:
 		add_child(checkpoint)
 
 
-## Unsichtbare Kollisionswände entlang des Kundenwegs (nur Kollision, keine Optik).
-## Der Laufbereich wird dadurch schmal; Durchgänge in regelmässigen Abständen halten die Räume erreichbar.
-## Innenecken bleiben offen, Aussenecken werden geschlossen.
-func _build_invisible_walls() -> void:
-	for band_index: int in range(ROUTES.size()):
-		var floor_y: float = band_y(band_index)
-		var polyline: Array = ROUTES[band_index]
-		var offset: float = CORRIDOR_HALF_WIDTH + INVISIBLE_WALL_THICKNESS * 0.5
-		for index: int in range(polyline.size() - 1):
-			var a: Vector2 = polyline[index]
-			var b: Vector2 = polyline[index + 1]
-			var length: float = a.distance_to(b)
-			var is_horizontal: bool = absf(a.y - b.y) < 0.001
-			var along: Vector2 = Vector2(signf(b.x - a.x), 0.0) if is_horizontal else Vector2(0.0, signf(b.y - a.y))
-			var across: Vector2 = Vector2(0.0, 1.0) if is_horizontal else Vector2(1.0, 0.0)
-			var pieces: Array[Vector2] = _invisible_wall_pieces(length)
-			for side: float in [-1.0, 1.0]:
-				for piece: Vector2 in pieces:
-					var center: Vector2 = a + along * (piece.x + piece.y) * 0.5 + across * side * offset
-					var piece_length: float = piece.y - piece.x
-					var size: Vector3 = Vector3(piece_length, INVISIBLE_WALL_HEIGHT, INVISIBLE_WALL_THICKNESS) if is_horizontal else Vector3(INVISIBLE_WALL_THICKNESS, INVISIBLE_WALL_HEIGHT, piece_length)
-					begin_prop("InvisibleWall", Vector3(center.x, floor_y, center.y))
-					col_box(Vector3(0.0, INVISIBLE_WALL_HEIGHT * 0.5, 0.0), size)
-					end_prop()
-		# Eckstücke auf der Aussenseite jeder Richtungsänderung.
-		for corner: int in range(1, polyline.size() - 1):
-			var point: Vector2 = polyline[corner]
-			var incoming: Vector2 = (point - (polyline[corner - 1] as Vector2)).normalized()
-			var outgoing: Vector2 = ((polyline[corner + 1] as Vector2) - point).normalized()
-			var outer: Vector2 = incoming - outgoing
-			if outer.length() < 0.1:
-				continue # gerade Strecke, keine Ecke
-			var plug_size: float = CORRIDOR_HALF_WIDTH + INVISIBLE_WALL_THICKNESS
-			var plug_center: Vector2 = point + outer * plug_size * 0.5
-			begin_prop("InvisibleCornerPlug", Vector3(plug_center.x, floor_y, plug_center.y))
-			col_box(Vector3(0.0, INVISIBLE_WALL_HEIGHT * 0.5, 0.0), Vector3(plug_size, INVISIBLE_WALL_HEIGHT, plug_size))
-			end_prop()
-
-
-## Abschnitte einer Wand zwischen den Durchgängen (Start- und Endpunkte entlang des Segments).
-func _invisible_wall_pieces(length: float) -> Array[Vector2]:
-	var pieces: Array[Vector2] = []
-	var cursor: float = 0.0
-	var gap_center: float = 4.5
-	while gap_center < length - 2.5:
-		var gap_start: float = gap_center - OPENING_WIDTH * 0.5
-		if gap_start - cursor > 0.2:
-			pieces.append(Vector2(cursor, gap_start))
-		cursor = gap_start + OPENING_WIDTH
-		gap_center += OPENING_SPACING
-	if length - cursor > 0.2:
-		pieces.append(Vector2(cursor, length))
-	return pieces
-
-
 # ---------------------------------------------------------------- Navigation & Gegner
 
 func _bake_navigation() -> void:
@@ -841,9 +1111,9 @@ func _spawn_enemies() -> void:
 		var enemy: Node3D = scene.instantiate() as Node3D
 		enemy.position = request["position"] as Vector3
 		enemy.rotation.y = request["yaw"] as float
-		var price: String = request["price"] as String
-		if price != "" and "price_tag_text" in enemy:
-			enemy.set("price_tag_text", price)
+		var props: Dictionary = request.get("props", {})
+		for property: String in props.keys():
+			enemy.set(property, props[property])
 		add_child(enemy)
 		enemy_nodes.append(enemy)
 

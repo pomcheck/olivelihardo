@@ -1,156 +1,84 @@
-extends FurnitureEnemy
+extends "res://furniture_enemy.gd"
 class_name FoldingTrapChair
-## Ambusher: lies folded flat (almost invisible) until the player gets close, then
-## unfolds, creeps up, shows a short wind-up (rears up and rattles) and pounces in a
-## straight dash that cannot be aimed mid-dash. A missed pounce leaves it folded and
-## helpless for a moment.
+## Klappstuhl-Falle (VORBEIKOMMEN): steht unauffällig zwischen identischen Klappstühlen.
+## Kleiner Trigger direkt davor -> leises "Klack" (Tell), dann schnappt er wie eine
+## Klemme zu (Sitz klappt hoch + kurzer Satz nach vorne). Schaden NUR im kurzen
+## Zuschnapp-Fenster. Danach bleibt er zu und klappt langsam wieder auf.
 
-enum Phase { STALK, WINDUP, DASH, RECOVER }
-
-@export var stalk_speed: float = 1.8
-@export var pounce_range: float = 3.2
-@export var windup_time: float = 0.4
-@export var dash_speed: float = 15.0
-@export var dash_duration: float = 0.3
-@export var recovery_time: float = 1.0
-## Seconds the pounce leads a moving player (0 = aim at the current position).
-@export var dash_lead_time: float = 0.18
-
-var _phase: Phase = Phase.STALK
-var _phase_time: float = 0.0
-var _dash_direction: Vector3 = Vector3.ZERO
-var _fold: float = 1.0
-var _pose_root: Node3D
-var _backrest_pivot: Node3D
-var _front_legs: Node3D
-var _rear_legs: Node3D
+## Reichweite des Zuschnappens ab Stuhlmitte nach vorne (m).
+@export var lunge_radius: float = 1.2
+## Wie weit der Stuhl beim Schnappen nach vorne springt (m, nur optisch).
+@export var lunge_distance: float = 0.5
+## Dauer des Zuschnappens = Schadensfenster (s).
+@export var snap_time: float = 0.12
+## So lange bleibt er zugeklappt (s).
+@export var shut_time: float = 1.6
+## Dauer des langsamen Aufklappens (s).
+@export var reopen_time: float = 1.2
 
 
-func _ready() -> void:
-	super._ready()
-	_pose_root = visual_root.get_node_or_null("PoseRoot") as Node3D
-	_backrest_pivot = visual_root.find_child("BackrestPivot", true, false) as Node3D
-	_front_legs = visual_root.find_child("FrontLegs", true, false) as Node3D
-	_rear_legs = visual_root.find_child("RearLegs", true, false) as Node3D
-	_fold = 1.0
-	_apply_fold()
+func _init() -> void:
+	tell_duration = 0.4 # "Klack" (0.35–0.5 s)
+	trigger_size = Vector3(1.4, 2.0, 1.2)
+	trigger_offset = Vector3(0.0, 1.0, -0.9)
 
 
-func _process(delta: float) -> void:
-	super._process(delta)
-	var fold_target: float = 0.0
-	match current_state:
-		State.SLEEPING, State.COOLDOWN:
-			fold_target = 1.0
-		State.SUSPICIOUS:
-			fold_target = 1.0 if _resting_state == State.SLEEPING else 0.0
-		State.ATTACKING:
-			fold_target = 1.0 if _phase == Phase.RECOVER else 0.0
-	_fold = move_toward(_fold, fold_target, delta * (3.5 if fold_target < _fold else 4.0))
-	_apply_fold()
-	# Rear up during the wind-up.
-	var rear_up: float = 0.0
-	if current_state == State.ATTACKING and _phase == Phase.WINDUP:
-		rear_up = 0.3
-	visual_root.rotation.x = lerpf(visual_root.rotation.x, rear_up, minf(delta * 14.0, 1.0))
+func _default_visual() -> Array:
+	return [&"prop_folding_chair", [Color(0.62, 0.16, 0.12)]]
 
 
-func reset_to_sleeping() -> void:
-	_set_phase(Phase.STALK)
-	_dash_direction = Vector3.ZERO
-	_fold = 1.0
-	_apply_fold()
-	super.reset_to_sleeping()
+func _setup() -> void:
+	give_up_time = snap_time + 0.05
+	cooldown_time = shut_time + reopen_time
 
 
-func execute_attack(delta: float) -> void:
-	_phase_time += delta
-	match _phase:
-		Phase.STALK:
-			_tick_stalk(delta)
-		Phase.WINDUP:
-			_tick_windup(delta)
-		Phase.DASH:
-			_tick_dash(delta)
-		Phase.RECOVER:
-			_stop_horizontal_motion(delta * 1.5)
-			if _phase_time >= recovery_time:
-				_set_phase(Phase.STALK)
-				start_cooldown()
+func _on_wake() -> void:
+	play_sfx(&"clack")
 
 
-func is_dangerous() -> bool:
-	return current_state == State.ATTACKING and _phase == Phase.DASH
+func _tell_process(_delta: float, t: float) -> void:
+	# Ganz leichtes Zucken – nur ein Hauch, das Klacken ist der eigentliche Tell.
+	visual_root.transform = _home_visual_transform
+	visual_root.rotation.x = sin(t * 45.0) * 0.025
 
 
-func is_attack_committed() -> bool:
-	return _phase != Phase.STALK
+func _on_attack_start() -> void:
+	super._on_attack_start()
+	play_sfx(&"slam")
 
 
-func on_attack_started() -> void:
-	_set_phase(Phase.STALK)
+func _attack_process(_delta: float, t: float) -> void:
+	_set_snap(clampf(t / snap_time, 0.0, 1.0))
+	if t <= snap_time:
+		_dangerous = true
+		var front: Vector3 = home_global_transform() * Vector3(0.0, 0.0, -lunge_radius * 0.5)
+		if player_within(front, lunge_radius * 0.5 + 0.35, 1.8):
+			_try_hit_player()
+	else:
+		finish_attack()
 
 
-func on_cooldown_finished() -> void:
-	_set_phase(Phase.STALK)
+func finish_attack() -> void:
+	_enter(State.COOLDOWN) # bleibt zugeklappt
 
 
-func _set_phase(new_phase: Phase) -> void:
-	_phase = new_phase
-	_phase_time = 0.0
+func _cooldown_process(_delta: float, t: float) -> bool:
+	if t < shut_time:
+		_set_snap(1.0)
+		return false
+	var progress: float = clampf((t - shut_time) / reopen_time, 0.0, 1.0)
+	_set_snap(1.0 - ease(progress, 0.5))
+	return progress >= 1.0
 
 
-func _apply_fold() -> void:
-	if _pose_root == null:
-		return
-	var angle: float = 1.45 * _fold
-	_pose_root.position.y = -0.5 * _fold
-	if _backrest_pivot != null:
-		_backrest_pivot.rotation.x = -angle
-	if _front_legs != null:
-		_front_legs.rotation.x = -angle
-	if _rear_legs != null:
-		_rear_legs.rotation.x = angle
+## amount 0 = offen (Builder-Pose), 1 = zugeschnappt: nach vorne gesprungen und geklappt.
+func _set_snap(amount: float) -> void:
+	visual_root.transform = _home_visual_transform
+	visual_root.position += Vector3(0.0, 0.25 * amount, -lunge_distance * amount)
+	visual_root.rotation.x = -1.25 * amount
+	visual_root.scale = Vector3(1.0, 1.0 - 0.35 * amount, 1.0)
 
 
-func _tick_stalk(delta: float) -> void:
-	_move_toward_player(delta, stalk_speed)
-	if not _player_visible or not is_instance_valid(player) or _fold > 0.2:
-		return
-	if _horizontal_distance(player.global_position) <= pounce_range and _has_ground_ahead(_player_direction()):
-		_set_phase(Phase.WINDUP)
-		SoundManager.play_sfx_at(&"alert", global_position)
-
-
-func _tick_windup(delta: float) -> void:
-	_stop_horizontal_motion(delta * 2.0)
-	_face_toward(get_target_position(), delta * 1.8)
-	_extra_shake = 0.8
-	if _phase_time < windup_time:
-		return
-	var predicted: Vector3 = get_target_position()
-	if is_instance_valid(player) and _player_visible:
-		predicted += Vector3(player.velocity.x, 0.0, player.velocity.z) * dash_lead_time
-	_dash_direction = predicted - global_position
-	_dash_direction.y = 0.0
-	if _dash_direction.length_squared() < 0.01:
-		_dash_direction = -global_transform.basis.z
-	_dash_direction = _dash_direction.normalized()
-	rotation.y = atan2(-_dash_direction.x, -_dash_direction.z)
-	_set_phase(Phase.DASH)
-	SoundManager.play_sfx_at(&"whoosh", global_position)
-
-
-func _tick_dash(delta: float) -> void:
-	# Direction is locked at the end of the wind-up: no steering while dashing.
-	velocity.x = _dash_direction.x * dash_speed
-	velocity.z = _dash_direction.z * dash_speed
-	var blocked: bool = false
-	for index: int in range(get_slide_collision_count()):
-		if absf(get_slide_collision(index).get_normal().y) < 0.5 and _phase_time > 0.06:
-			blocked = true
-	if _phase_time >= dash_duration or blocked or not _has_ground_ahead(_dash_direction):
-		velocity.x = 0.0
-		velocity.z = 0.0
-		_set_phase(Phase.RECOVER)
-		SoundManager.play_sfx_at(&"pop", global_position)
+func _reset_custom() -> void:
+	_set_snap(0.0)
+	visual_root.transform = _home_visual_transform

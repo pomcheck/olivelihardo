@@ -20,10 +20,14 @@ func _ty(local_yaw: float) -> float:
 	return _tpl_yaw + local_yaw
 
 
-func _slot(slots: Dictionary, key: String, local: Vector3, local_yaw: float, price: String = "") -> bool:
+## visual = [builder, args]: Aussehen des Gegners = exakt das Möbel, das sonst hier stünde.
+func _slot(slots: Dictionary, key: String, local: Vector3, local_yaw: float, price: String = "", visual: Array = []) -> bool:
 	if not slots.has(key):
 		return false
-	request_enemy(slots[key] as StringName, _tp(local), _ty(local_yaw), price)
+	var props: Dictionary = {}
+	if visual.size() == 2:
+		props = {"visual_builder": visual[0], "visual_args": visual[1]}
+	request_enemy(slots[key] as StringName, _tp(local), _ty(local_yaw), price, [], props)
 	return true
 
 
@@ -43,9 +47,9 @@ func tpl_living(origin: Vector3, yaw: float, slots: Dictionary = {}, tone: int =
 	_tpl_begin(origin, yaw)
 	prop_rug(_tp(Vector3(0.0, 0.0, -0.2)), _ty(0.0), 5.2, 3.6, _fabric(tone + 2), C_TEAL)
 	var sofa_color: Color = _fabric(tone)
-	if not _slot(slots, "sofa", Vector3(0.0, 0.0, 2.7), 0.0, "899.-"):
+	if not _slot(slots, "sofa", Vector3(0.0, 0.0, 2.7), 0.0, "899.-", [&"prop_sofa", [2.6, sofa_color]]):
 		prop_sofa(_tp(Vector3(0.0, 0.0, 2.7)), _ty(0.0), 2.6, sofa_color)
-		_price(Vector3(1.0, 0.72, 2.15), "899.-")
+	_price(Vector3(1.0, 0.72, 2.15), "899.-") # auch beim Gegner, sonst verrät ihn das fehlende Schild
 	prop_table(_tp(Vector3(0.0, 0.0, 0.6)), _ty(0.0), 1.3, 0.8, 0.42, C_WOOD_LIGHT)
 	begin_decor(_tp(Vector3(0.0, 0.42, 0.6)), _ty(0.0))
 	_vb(Vector3(-0.2, 0.03, 0.0), Vector3(0.3, 0.05, 0.22), C_CORAL)
@@ -81,10 +85,11 @@ func tpl_sofa_row(origin: Vector3, yaw: float, slots: Dictionary = {}) -> void:
 		var sofa_color: Color = _fabric(index * 2 + 1)
 		if index == 1:
 			sofa_color = C_ENEMY_MORTAR
-		if _slot(slots, key, Vector3(sofa_x, 0.0, 1.6), 0.0, "%d.-" % (599 + index * 100)):
+		var sofa_length: float = 2.6 if index != 1 else 2.2
+		_price(Vector3(sofa_x + 0.9, 0.72, 1.05), "%d.-" % (599 + index * 100)) # auch beim Gegner
+		if _slot(slots, key, Vector3(sofa_x, 0.0, 1.6), 0.0, "%d.-" % (599 + index * 100), [&"prop_sofa", [sofa_length, sofa_color]]):
 			continue
-		prop_sofa(_tp(Vector3(sofa_x, 0.0, 1.6)), _ty(0.0), 2.6 if index != 1 else 2.2, sofa_color)
-		_price(Vector3(sofa_x + 0.9, 0.72, 1.05), "%d.-" % (599 + index * 100))
+		prop_sofa(_tp(Vector3(sofa_x, 0.0, 1.6)), _ty(0.0), sofa_length, sofa_color)
 	prop_floor_lamp(_tp(Vector3(-5.2, 0.0, 1.9)), C_CORAL)
 	prop_floor_lamp(_tp(Vector3(5.2, 0.0, 1.9)), C_SKY)
 	prop_rug(_tp(Vector3(0.0, 0.0, 0.0)), _ty(0.0), 9.4, 1.8, C_CREAM, C_TEAL)
@@ -144,7 +149,7 @@ func tpl_bedroom(origin: Vector3, yaw: float, slots: Dictionary = {}, tone: int 
 	prop_wardrobe(_tp(Vector3(-3.4, 0.0, 2.7)), _ty(0.0), 1.8, 2.3)
 	prop_dresser(_tp(Vector3(3.3, 0.0, 2.9)), _ty(0.0), 1.4)
 	prop_mirror(_tp(Vector3(2.0, 0.0, 3.3)), _ty(0.0))
-	if not _slot(slots, "recliner", Vector3(2.9, 0.0, -0.3), PI * 0.6, "649.-"):
+	if not _slot(slots, "recliner", Vector3(2.9, 0.0, -0.3), PI * 0.5, "649.-", [&"prop_armchair", [_fabric(tone + 4)]]):
 		prop_armchair(_tp(Vector3(2.9, 0.0, -0.3)), _ty(PI * 0.5), _fabric(tone + 4))
 	if not _slot(slots, "armchair", Vector3(-2.9, 0.0, -0.4), -PI * 0.5, "449.-"):
 		prop_armchair(_tp(Vector3(-2.9, 0.0, -0.4)), _ty(-PI * 0.5), C_ENEMY_ARMCHAIR)
@@ -223,7 +228,7 @@ func tpl_bistro(origin: Vector3, yaw: float, slots: Dictionary = {}) -> void:
 	var keys: Array[String] = ["stool_a", "stool_b", "stool_c"]
 	for index: int in range(3):
 		var stool_pos: Vector3 = Vector3(-1.4 + index * 1.4, 0.0, 1.5)
-		if _slot(slots, keys[index], stool_pos, 0.0, "49.-"):
+		if _slot(slots, keys[index], stool_pos, 0.0, "49.-", [&"prop_stool", [0.76, C_ENEMY_STOOL]]):
 			continue
 		prop_stool(_tp(stool_pos), 0.76, C_ENEMY_STOOL)
 	for table_index: int in range(2):

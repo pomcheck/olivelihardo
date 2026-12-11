@@ -64,6 +64,9 @@ func _ready() -> void:
 		_standing_capsule_height = unique_shape.height
 	floor_snap_length = 0.4
 	floor_max_angle = deg_to_rad(50.0)
+	# Möbel-Gegner liegen auf Layer 2: der Spieler soll an ihnen anstossen
+	# (z. B. das aufgeblasene Sofa sperrt den Durchgang wirklich).
+	collision_mask = collision_mask | 2
 	_ensure_input_action(&"move_forward", KEY_W)
 	_ensure_input_action(&"move_backward", KEY_S)
 	_ensure_input_action(&"move_left", KEY_A)
@@ -133,6 +136,15 @@ func _physics_process(delta: float) -> void:
 	var was_airborne: bool = _air_time > 0.15
 	move_and_slide()
 	_update_noise(delta, was_airborne)
+
+
+## Horizontale Laufrichtung (normiert); im Stehen die Blickrichtung der Figur.
+## Wird vom TeleportingRecliner genutzt, um hinter dem Spieler aufzutauchen.
+func get_move_direction() -> Vector3:
+	var horizontal: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
+	if horizontal.length() > 0.3:
+		return horizontal.normalized()
+	return Vector3(-sin(_facing_yaw), 0.0, -cos(_facing_yaw))
 
 
 func is_sneaking() -> bool:
@@ -208,8 +220,8 @@ func respawn_at_checkpoint() -> void:
 	_air_time = 0.0
 	_landing_noise_time = 0.0
 	for enemy: Node in get_tree().get_nodes_in_group("furniture_enemies"):
-		if enemy.has_method("reset_to_sleeping"):
-			enemy.call("reset_to_sleeping")
+		if enemy.has_method("reset_to_dormant"):
+			enemy.call("reset_to_dormant")
 	health_changed.emit(health, max_health)
 	respawned.emit(_checkpoint_name)
 	SoundManager.play_sfx(&"respawn")

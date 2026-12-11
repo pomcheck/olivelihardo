@@ -69,15 +69,19 @@ func request_enemy(
 	local_pos: Vector3,
 	local_yaw: float,
 	price: String = "",
-	patrol: Array[Vector3] = []
+	patrol: Array[Vector3] = [],
+	props: Dictionary = {}
 ) -> void:
 	var world: Vector3 = _prop_xf * local_pos
+	if _suppressed or is_reserved(world):
+		return
 	enemy_requests.append({
 		"kind": kind,
 		"position": world,
 		"yaw": local_yaw + _prop_yaw,
 		"price": price,
 		"patrol": patrol,
+		"props": props, # Export-Werte, die vor add_child gesetzt werden (Trigger, Aussehen …)
 	})
 
 
@@ -564,13 +568,15 @@ func prop_shelf_run(pos: Vector3, yaw: float, length: float, height: float, styl
 	var bays: int = maxi(int(round(length / 1.2)), 1)
 	var bay_width: float = length / float(bays)
 	var shelf_count: int = maxi(int(height / 0.62), 3)
-	_vb(Vector3(0.0, height * 0.5, depth * 0.5 - 0.02), Vector3(length, height, 0.04), C_WOOD_DARK)
+	# Rückwand, Böden und Pfosten bewusst NICHT bündig (sonst Z-Fighting): Pfosten stehen
+	# vorne/hinten 1 cm über, Böden und Rückwand sind etwas kürzer als das Regal.
+	_vb(Vector3(0.0, height * 0.5, depth * 0.5 - 0.025), Vector3(length - 0.03, height - 0.01, 0.04), C_WOOD_DARK)
 	for post: int in range(bays + 1):
 		var post_x: float = -length * 0.5 + bay_width * post
-		_vb(Vector3(post_x, height * 0.5, 0.0), Vector3(0.07, height, depth), C_WHITE if style % 2 == 0 else C_WOOD_LIGHT, Tex.WOOD if style % 2 == 1 else Tex.NONE)
+		_vb(Vector3(post_x, height * 0.5, 0.0), Vector3(0.07, height, depth + 0.02), C_WHITE if style % 2 == 0 else C_WOOD_LIGHT, Tex.WOOD if style % 2 == 1 else Tex.NONE)
 	for level: int in range(shelf_count + 1):
 		var level_y: float = 0.08 + level * (height - 0.12) / float(shelf_count)
-		_vb(Vector3(0.0, level_y, 0.0), Vector3(length, 0.05, depth), C_WOOD_LIGHT, Tex.WOOD)
+		_vb(Vector3(0.0, level_y, -0.005), Vector3(length - 0.02, 0.05, depth - 0.03), C_WOOD_LIGHT, Tex.WOOD)
 		if level == shelf_count:
 			continue
 		var slot_height: float = (height - 0.12) / float(shelf_count) - 0.08
@@ -795,3 +801,35 @@ func add_floor_decal(texture: Texture2D, position: Vector3, yaw: float, size: Ve
 	instance.rotation.y = yaw
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_world_root.add_child(instance)
+
+
+## Für furniture_factory.gd: baut das Möbelstück `builder` (z. B. &"prop_sofa") im lokalen
+## Raum (Ursprung = Bodenmitte, Front = -Z) und hängt NUR seine Meshes unter `root`.
+## Gegner bekommen so exakt dasselbe Aussehen wie ihre Deko-Zwillinge; die Kollision
+## liefert die Gegner-Szene selbst. `args` = Parameter nach (pos, yaw); bei Buildern
+## ohne yaw-Parameter (z. B. prop_stool) wird yaw automatisch weggelassen.
+func build_visual_into(root: Node3D, builder: StringName, args: Array) -> void:
+	if not has_method(builder):
+		push_warning("Unbekannter Möbel-Builder: %s" % builder)
+		return
+	var saved_root: Node3D = _world_root
+	var temp_root: Node3D = Node3D.new()
+	_world_root = temp_root
+	var call_args: Array = [Vector3.ZERO]
+	for method: Dictionary in get_method_list():
+		if method["name"] == String(builder):
+			var params: Array = method["args"]
+			if params.size() > 1 and params[1]["name"] == "yaw":
+				call_args.append(0.0)
+			break
+	call_args.append_array(args)
+	callv(builder, call_args)
+	flush_batches()
+	for child: Node in temp_root.get_children():
+		temp_root.remove_child(child)
+		if child is MeshInstance3D:
+			root.add_child(child)
+		else:
+			child.free()
+	temp_root.free()
+	_world_root = saved_root
