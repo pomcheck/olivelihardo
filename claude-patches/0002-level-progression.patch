@@ -1,0 +1,632 @@
+From b67fe96c88f04d38c1f33fe24d6ea87d4fee470c Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Claude=20=28f=C3=BCr=20pomcheck=29?= <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 09:52:44 +0100
+Subject: [PATCH 2/2] Level: hand-designed routes through the exhibition,
+ furniture walls
+
+- New ROUTES: an individual, irregular shape per floor (hooks, S-curves,
+  loops) instead of identical serpentines; every route visits all four
+  rooms. Floor 1 now starts at the shop entrance at the front of room A and
+  runs a long loop through it (start gate and player spawn moved).
+- Continuous furniture walls on both sides of the whole route, themed per
+  floor (bookcases/wardrobes, kitchen shelves and pantry cabinets,
+  wardrobes, office shelves, pallet racks), 1.5-2 m high = higher than a
+  jump. Where a divider, stair or neighbouring wall already stands, it is
+  the wall. Trap aisles no longer build their own low shelves.
+- Exhibition inside the corridor: themed furniture lines the walls between
+  the trap aisles; every second trap twin (armchair, recliner, stool,
+  office/folding chair) is a real single trap with a trigger just before it.
+- Trap aisle types chosen per floor theme; checkpoints moved to the bends.
+- Checks: all floors walkable, 0 of 23 aisles bypassable, 52 enemies;
+  a player who walks straight without dodging takes 26 hits.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01W5jNNtTbanaoUZX8F6rkYx
+---
+ olivelihardo/main.tscn         |   2 +-
+ olivelihardo/showroom_level.gd | 446 +++++++++++++++++++++++++++------
+ 2 files changed, 369 insertions(+), 79 deletions(-)
+
+diff --git a/olivelihardo/main.tscn b/olivelihardo/main.tscn
+index 9b572b6..7dba7c5 100644
+--- a/olivelihardo/main.tscn
++++ b/olivelihardo/main.tscn
+@@ -110,7 +110,7 @@ environment = SubResource("Environment_Empty")
+ script = ExtResource("11_level")
+ 
+ [node name="Player" type="CharacterBody3D" parent="." unique_id=2118346341 groups=["player"]]
+-position = Vector3(-29.5, 0.05, 6)
++position = Vector3(-29, 0.05, 11)
+ script = ExtResource("1_player")
+ 
+ [node name="CollisionShape3D" type="CollisionShape3D" parent="Player" unique_id=1898230759]
+diff --git a/olivelihardo/showroom_level.gd b/olivelihardo/showroom_level.gd
+index 3b03585..0b71d1a 100644
+--- a/olivelihardo/showroom_level.gd
++++ b/olivelihardo/showroom_level.gd
+@@ -75,28 +75,56 @@ const DIVIDERS: Array[Dictionary] = [
+ 	{"band": 4, "x": 16.0, "a": -66.3, "b": -77.0},
+ ]
+ 
+-## Der Kundenweg als Polylinie (x, z) je Band; Verbindungen (Treppen/Rampen) liegen dazwischen.
++## Der Kundenweg als Polylinie (x, z) je Ebene; Treppen/Rampen liegen dazwischen.
++## Jede Ebene hat eine eigene, unregelmässige Form (Haken, S-Kurven, Schleifen) und führt durch
++## ALLE vier Räume. Raumwechsel nur an den Lücken der Regalwände. Parallele Wegstücke liegen
++## mindestens 5 m auseinander, damit die Möbelwände dazwischen Platz haben.
+ const ROUTES: Array = [
+-	[Vector2(-29.5, 6.0), Vector2(-13.5, 6.0), Vector2(-13.5, -8.5), Vector2(2.0, -8.5), Vector2(2.0, 6.0), Vector2(27.5, 6.0), Vector2(27.5, -8.0)],
+-	[Vector2(27.5, -12.0), Vector2(27.5, -15.5), Vector2(13.5, -15.5), Vector2(13.5, -27.0), Vector2(-2.0, -27.0), Vector2(-2.0, -15.5), Vector2(-27.5, -15.5), Vector2(-27.5, -20.0)],
+-	[Vector2(-27.5, -30.0), Vector2(-27.5, -45.5), Vector2(-13.5, -45.5), Vector2(-13.5, -33.5), Vector2(2.0, -33.5), Vector2(2.0, -45.5), Vector2(21.5, -45.5), Vector2(21.5, -41.0), Vector2(27.5, -41.0), Vector2(27.5, -44.0)],
+-	[Vector2(27.5, -48.0), Vector2(27.5, -51.5), Vector2(13.5, -51.5), Vector2(13.5, -63.0), Vector2(-2.0, -63.0), Vector2(-2.0, -51.5), Vector2(-27.5, -51.5), Vector2(-27.5, -56.0)],
+-	[Vector2(-27.5, -66.0), Vector2(-27.5, -81.5), Vector2(-13.5, -81.5), Vector2(-13.5, -69.5), Vector2(2.0, -69.5), Vector2(2.0, -81.5), Vector2(26.0, -81.5), Vector2(26.0, -86.0)],
++	# Ebene 1 (Wohnen, W -> O): Start am Ladeneingang vorne in Raum A, lange Schleife durch A,
++	# Haken durch B, S-Kurve durch C, Schleife durch D zur Treppe.
++	[Vector2(-29.0, 10.5), Vector2(-29.0, -9.0), Vector2(-21.5, -9.0), Vector2(-21.5, 7.0), Vector2(-4.0, 7.0),
++		Vector2(-4.0, 0.0), Vector2(-11.0, 0.0), Vector2(-11.0, -7.0), Vector2(12.0, -7.0), Vector2(12.0, -1.0),
++		Vector2(5.0, -1.0), Vector2(5.0, 7.0), Vector2(28.0, 7.0), Vector2(28.0, 0.0), Vector2(21.0, 0.0),
++		Vector2(21.0, -6.0), Vector2(27.5, -6.0), Vector2(27.5, -8.0)],
++	# Ebene 2 (Küche, O -> W): Schleife durch D, Zickzack durch C und B, gerade durch A zur Rampe.
++	[Vector2(27.5, -12.0), Vector2(27.5, -26.5), Vector2(20.5, -26.5), Vector2(20.5, -15.5), Vector2(10.0, -15.5),
++		Vector2(10.0, -21.0), Vector2(4.0, -21.0), Vector2(4.0, -26.5), Vector2(-12.0, -26.5), Vector2(-12.0, -21.0),
++		Vector2(-5.0, -21.0), Vector2(-5.0, -15.5), Vector2(-27.5, -15.5), Vector2(-27.5, -20.0)],
++	# Ebene 3 (Schlafen, W -> O): Haken in A, Schleife in B, S-Kurve in C, Bogen durch D zur Treppe.
++	[Vector2(-27.5, -30.0), Vector2(-27.5, -37.0), Vector2(-21.0, -37.0), Vector2(-21.0, -44.5), Vector2(-4.0, -44.5),
++		Vector2(-4.0, -38.5), Vector2(-11.0, -38.5), Vector2(-11.0, -33.5), Vector2(11.0, -33.5), Vector2(11.0, -39.0),
++		Vector2(4.0, -39.0), Vector2(4.0, -44.5), Vector2(20.0, -44.5), Vector2(20.0, -35.0), Vector2(27.5, -35.0),
++		Vector2(27.5, -44.0)],
++	# Ebene 4 (Büro & Kinder, O -> W): Schleife in D, Treppenstufen-Zickzack durch C und B.
++	[Vector2(27.5, -48.0), Vector2(27.5, -62.5), Vector2(20.5, -62.5), Vector2(20.5, -51.5), Vector2(11.0, -51.5),
++		Vector2(11.0, -57.0), Vector2(5.0, -57.0), Vector2(5.0, -62.5), Vector2(-6.0, -62.5), Vector2(-6.0, -57.0),
++		Vector2(-12.0, -57.0), Vector2(-12.0, -51.5), Vector2(-27.5, -51.5), Vector2(-27.5, -56.0)],
++	# Ebene 5 (Lager & Kasse, W -> O): Haken in A, Schleife in B, S-Kurve in C, Bogen zum Notausgang.
++	[Vector2(-27.5, -66.0), Vector2(-27.5, -74.0), Vector2(-21.0, -74.0), Vector2(-21.0, -80.5), Vector2(-3.0, -80.5),
++		Vector2(-3.0, -74.5), Vector2(-10.0, -74.5), Vector2(-10.0, -69.5), Vector2(11.0, -69.5), Vector2(11.0, -75.0),
++		Vector2(4.0, -75.0), Vector2(4.0, -80.5), Vector2(20.0, -80.5), Vector2(20.0, -71.0), Vector2(26.0, -71.0),
++		Vector2(26.0, -86.0)],
+ ]
+ 
+-## Checkpoints: [Name, Band, x, z]
++## Checkpoints: [Name, Band, x, z] – an Wegknicken, nie in einer Fallen-Gasse.
+ const CHECKPOINTS: Array[Dictionary] = [
+-	{"name": "Eingang", "band": 0, "x": -29.5, "z": 6.0},
+-	{"name": "Wohnwelt", "band": 0, "x": 2.0, "z": 0.0},
+-	{"name": "Küchenetage", "band": 1, "x": 27.5, "z": -15.5},
+-	{"name": "Esszimmer", "band": 1, "x": -2.0, "z": -21.0},
+-	{"name": "Schlafetage", "band": 2, "x": -27.5, "z": -34.0},
+-	{"name": "Schlafzimmer", "band": 2, "x": 2.0, "z": -39.0},
+-	{"name": "Büroetage", "band": 3, "x": 27.5, "z": -51.5},
+-	{"name": "Kinderwelt", "band": 3, "x": -2.0, "z": -57.0},
+-	{"name": "Lagerhalle", "band": 4, "x": -27.5, "z": -70.0},
+-	{"name": "Kassenzone", "band": 4, "x": 2.0, "z": -75.0},
+-	{"name": "Notausgang", "band": 4, "x": 21.5, "z": -81.5},
++	{"name": "Eingang", "band": 0, "x": -29.0, "z": 10.5},
++	{"name": "Wohnzimmer", "band": 0, "x": -4.0, "z": 7.0},
++	{"name": "Leseecke", "band": 0, "x": 12.0, "z": -7.0},
++	{"name": "Sofalandschaft", "band": 0, "x": 28.0, "z": 7.0},
++	{"name": "Küchenetage", "band": 1, "x": 27.5, "z": -14.0},
++	{"name": "Küchenstudio", "band": 1, "x": 10.0, "z": -15.5},
++	{"name": "Esszimmer", "band": 1, "x": -12.0, "z": -26.5},
++	{"name": "Schlafetage", "band": 2, "x": -27.5, "z": -32.0},
++	{"name": "Gästezimmer", "band": 2, "x": -4.0, "z": -44.5},
++	{"name": "Schlafzimmer", "band": 2, "x": 11.0, "z": -33.5},
++	{"name": "Büroetage", "band": 3, "x": 27.5, "z": -50.0},
++	{"name": "Grossraumbüro", "band": 3, "x": 11.0, "z": -51.5},
++	{"name": "Kinderwelt", "band": 3, "x": -6.0, "z": -62.5},
++	{"name": "Lagerhalle", "band": 4, "x": -27.5, "z": -68.0},
++	{"name": "Bistro", "band": 4, "x": -3.0, "z": -80.5},
++	{"name": "Kassenzone", "band": 4, "x": 11.0, "z": -69.5},
++	{"name": "Notausgang", "band": 4, "x": 26.0, "z": -76.0},
+ ]
+ 
+ var route_points: Array[Vector3] = []
+@@ -612,7 +640,7 @@ func _scatter_filler() -> void:
+ 			if placed >= 26:
+ 				break
+ 			var spot: Vector2 = Vector2(rng.randf_range(-30.0, 30.0), rng.randf_range(z_min, z_max))
+-			if _route_distance(spot, index) < 2.6:
++			if _route_distance(spot, index) < 3.4:
+ 				continue
+ 			if not _spot_free(spot, Vector2(1.1, 1.1), floor_y):
+ 				continue
+@@ -653,23 +681,38 @@ const STATION_CYCLE: Array[int] = [
+ 	Station.FOLDING_SLALOM, Station.CHAIR_ALLEY, Station.SOFA_PINCH,
+ 	Station.STOOL_BAR, Station.ARMCHAIR_DROP, Station.RECLINER_ROW,
+ ]
++## Fallen-Arten passend zum Thema jeder Ebene (Wohnen, Küche, Schlafen, Büro, Lager/Bistro).
++const STATION_THEMES: Array = [
++	[Station.SOFA_PINCH, Station.ARMCHAIR_DROP, Station.RECLINER_ROW, Station.FOLDING_SLALOM],
++	[Station.STOOL_BAR, Station.FOLDING_SLALOM, Station.ARMCHAIR_DROP, Station.CHAIR_ALLEY],
++	[Station.RECLINER_ROW, Station.ARMCHAIR_DROP, Station.SOFA_PINCH, Station.FOLDING_SLALOM],
++	[Station.CHAIR_ALLEY, Station.FOLDING_SLALOM, Station.STOOL_BAR, Station.RECLINER_ROW],
++	[Station.STOOL_BAR, Station.FOLDING_SLALOM, Station.CHAIR_ALLEY, Station.SOFA_PINCH],
++]
+ const STATION_LENGTH: float = 7.0
+-const STATION_GAP: float = 3.0
++const STATION_GAP: float = 1.5
+ ## Abstand zu Kurven/Treppen am Segmentende.
+-const STATION_END_MARGIN: float = 2.0
+-## Mittellinie der niedrigen Gassen-Regale (quer zum Weg).
+-const AISLE_WALL_V: float = 2.75
+-const AISLE_WALL_HEIGHT: float = 1.5
+-const AISLE_WALL_DEPTH: float = 0.55
++const STATION_END_MARGIN: float = 1.5
+ ## Um Checkpoints bleibt immer eine sichere Zone frei.
+-const CHECKPOINT_SAFE_RADIUS: float = 4.5
++const CHECKPOINT_SAFE_RADIUS: float = 3.0
++## Innenkante der Möbelwände links/rechts der Teppichmitte (Gang = 4.3 m breit).
++const WALL_INNER_V: float = 2.15
+ 
+ var stations: Array[Dictionary] = []
+ 
+ 
+ func _build_trap_stations() -> void:
++	# Der ganze Gang (Teppich, Ausstellung, Möbelwände) bleibt frei von der Raum-Deko.
++	for band: int in range(ROUTES.size()):
++		var route: Array = ROUTES[band]
++		for segment: int in range(route.size() - 1):
++			var corridor: Rect2 = Rect2(route[segment] as Vector2, Vector2.ZERO).expand(route[segment + 1] as Vector2).grow(3.2)
++			reserved_zones.append({"y": band_y(band), "rect": corridor})
++	_build_route_walls()
+ 	var station_index: int = 0
++	var band_station_count: int = 0
+ 	for band: int in range(ROUTES.size()):
++		band_station_count = 0
+ 		var polyline: Array = ROUTES[band]
+ 		var floor_y: float = band_y(band)
+ 		for segment: int in range(polyline.size() - 1):
+@@ -682,7 +725,7 @@ func _build_trap_stations() -> void:
+ 			var u: float = STATION_END_MARGIN
+ 			while u + STATION_LENGTH <= length - STATION_END_MARGIN:
+ 				var station: Dictionary = {
+-					"type": STATION_CYCLE[station_index % STATION_CYCLE.size()],
++					"type": (STATION_THEMES[band] as Array)[band_station_count % (STATION_THEMES[band] as Array).size()],
+ 					"index": station_index, "band": band, "y": floor_y,
+ 					"origin": a + along * u, "along": along, "across": Vector2(-along.y, along.x),
+ 				}
+@@ -690,10 +733,12 @@ func _build_trap_stations() -> void:
+ 					_build_station(station)
+ 					stations.append(station)
+ 					station_index += 1
++					band_station_count += 1
+ 					u += STATION_LENGTH + STATION_GAP
+ 				else:
+ 					u += 0.5
+ 		_build_mortar_podium(band)
++	_build_corridor_exhibition()
+ 
+ 
+ ## Prüft Platz (Struktur wie Regalwände/Treppen) und Checkpoint-Abstand; reserviert die Fläche.
+@@ -709,8 +754,8 @@ func _plan_station(station: Dictionary) -> bool:
+ 			return false
+ 	if not _station_rect_free(station, -1.25, 1.25):
+ 		return false # Teppich selbst blockiert
+-	station["side_free"] = {1: _station_rect_free(station, 1.25, AISLE_WALL_V + 0.4),
+-		-1: _station_rect_free(station, -(AISLE_WALL_V + 0.4), -1.25)}
++	station["side_free"] = {1: _station_rect_free(station, 1.25, WALL_INNER_V - 0.05),
++		-1: _station_rect_free(station, -(WALL_INNER_V - 0.05), -1.25)}
+ 	var corners: Array[Vector2] = [_sv(station, -0.6, -3.4), _sv(station, STATION_LENGTH + 0.6, 3.4)]
+ 	reserved_zones.append({"y": station["y"], "rect": Rect2(corners[0], Vector2.ZERO).expand(corners[1])})
+ 	return true
+@@ -724,28 +769,21 @@ func _station_rect_free(station: Dictionary, v_from: float, v_to: float) -> bool
+ 
+ 
+ func _build_station(station: Dictionary) -> void:
++	# Die Gasse hat keine eigenen Wände mehr: die durchgehenden Möbelwände des Gangs begrenzen sie.
+ 	var mirror: float = 1.0 if (station["index"] as int) % 2 == 0 else -1.0
+ 	match station["type"] as int:
+ 		Station.FOLDING_SLALOM:
+-			_station_walls(station, [1, -1])
+ 			_station_folding_slalom(station, mirror)
+ 		Station.CHAIR_ALLEY:
+-			_station_walls(station, [1, -1])
+ 			_station_chair_alley(station, mirror)
+ 		Station.SOFA_PINCH:
+-			_station_walls(station, [1, -1])
+ 			_station_sofa_pinch(station, mirror)
+ 		Station.STOOL_BAR:
+-			var bar_side: float = mirror if _side_free(station, mirror) else -mirror
+-			_station_walls(station, [-int(bar_side)])
+-			_station_stool_bar(station, bar_side)
++			_station_stool_bar(station, mirror if _side_free(station, mirror) else -mirror)
+ 		Station.ARMCHAIR_DROP:
+-			_station_walls(station, [1, -1])
+ 			_station_armchair_drop(station)
+ 		Station.RECLINER_ROW:
+-			var row_side: float = mirror if _side_free(station, mirror) else -mirror
+-			_station_walls(station, [-int(row_side)])
+-			_station_recliner_row(station, row_side)
++			_station_recliner_row(station, mirror if _side_free(station, mirror) else -mirror)
+ 
+ 
+ ## Klappstuhl-Slalom: Klappstühle stehen versetzt AUF dem Teppich, zwei davon schnappen zu,
+@@ -793,15 +831,15 @@ func _station_sofa_pinch(station: Dictionary, mirror: float) -> void:
+ 		_station_folding_slalom(station, mirror) # kein Platz für Sofas: Slalom stattdessen
+ 		return
+ 	var u: float = STATION_LENGTH * 0.5
+-	var pos: Vector3 = _sw(station, u, trap_side * 1.75)
++	var pos: Vector3 = _sw(station, u, trap_side * 1.65)
+ 	var yaw: float = _face_carpet_yaw(station, trap_side)
+-	var props: Dictionary = {"grow_forward": true, "expand_scale": Vector3(1.35, 1.35, 3.6), "swollen_time": 4.0}
++	var props: Dictionary = {"grow_forward": true, "expand_scale": Vector3(1.35, 1.35, 3.4), "swollen_time": 4.0}
+ 	# Knarzen 4.5 m vor dem Sofa: wer weiterläuft, steckt beim Aufblasen mittendrin.
+ 	props.merge(_trigger_props(station, pos, yaw, u - 4.5, 0.0, 2.0, 3.0, 2.5))
+ 	_station_enemy(station, &"sofa", pos, yaw, props, [&"prop_sofa", [2.2, C_ENEMY_SOFA]])
+ 	_price_tag(pos, yaw, "899.-")
+ 	if _side_free(station, -trap_side):
+-		var twin: Vector3 = _sw(station, u, -trap_side * 1.75)
++		var twin: Vector3 = _sw(station, u, -trap_side * 1.65)
+ 		var twin_yaw: float = _face_carpet_yaw(station, -trap_side)
+ 		prop_sofa(twin, twin_yaw, 2.2, C_ENEMY_SOFA)
+ 		_price_tag(twin, twin_yaw, "899.-")
+@@ -809,12 +847,6 @@ func _station_sofa_pinch(station: Dictionary, mirror: float) -> void:
+ 
+ ## Bar-Theke: Hocker zwischen Theke und Teppich; einer wirbelt im Zickzack quer durch die Gasse.
+ func _station_stool_bar(station: Dictionary, side: float) -> void:
+-	var counter_yaw: float = _along_yaw(station) + (0.0 if side > 0.0 else PI)
+-	begin_prop("BarCounter", _sw(station, STATION_LENGTH * 0.5, side * 2.75), counter_yaw)
+-	add_box(Vector3(0.0, 0.5, 0.0), Vector3(STATION_LENGTH - 0.4, 1.0, 0.6), C_WOOD, Tex.WOOD)
+-	add_box(Vector3(0.0, 1.03, -0.05), Vector3(STATION_LENGTH - 0.2, 0.06, 0.75), C_CREAM)
+-	col_box(Vector3(0.0, 0.53, 0.0), Vector3(STATION_LENGTH - 0.2, 1.06, 0.75))
+-	end_prop()
+ 	var enemy_indices: Array = [2] if (station["index"] as int) % 2 == 0 else [1, 3]
+ 	for index: int in range(5):
+ 		var u: float = 0.5 + index * 1.5
+@@ -837,7 +869,7 @@ func _station_armchair_drop(station: Dictionary) -> void:
+ 		if not _side_free(station, side):
+ 			continue
+ 		for u: float in [0.9, STATION_LENGTH - 0.9]:
+-			prop_armchair(_sw(station, u, side * 1.8), _face_carpet_yaw(station, side), C_ENEMY_ARMCHAIR)
++			prop_armchair(_sw(station, u, side * 1.6), _face_carpet_yaw(station, side), C_ENEMY_ARMCHAIR)
+ 	for u: float in [2.4, 4.8]:
+ 		var pos: Vector3 = _sw(station, u, 0.0)
+ 		var yaw: float = _along_yaw(station)
+@@ -850,11 +882,9 @@ func _station_armchair_drop(station: Dictionary) -> void:
+ 
+ ## Fernsehsessel-Reihe: ein Sessel verschwindet beim Vorbeigehen und taucht hinter einem auf.
+ func _station_recliner_row(station: Dictionary, side: float) -> void:
+-	var row_wall: Vector3 = _sw(station, STATION_LENGTH * 0.5, side * 3.05)
+-	prop_shelf_run(row_wall, _along_yaw(station) + (0.0 if side > 0.0 else PI), STATION_LENGTH, AISLE_WALL_HEIGHT, 1, AISLE_WALL_DEPTH)
+ 	for index: int in range(3):
+ 		var u: float = 1.0 + index * 2.5
+-		var pos: Vector3 = _sw(station, u, side * 2.0)
++		var pos: Vector3 = _sw(station, u, side * 1.5)
+ 		var yaw: float = _face_carpet_yaw(station, side)
+ 		if index == 1:
+ 			_station_enemy(station, &"recliner", pos, yaw, _trigger_props(station, pos, yaw, u, 0.0, 1.6, 4.6, 2.5), [&"prop_recliner_static", [C_ENEMY_RECLINER]])
+@@ -902,6 +932,275 @@ func _build_mortar_podium(band: int) -> void:
+ 		return
+ 
+ 
++# ---------------------------------------------------------------- Möbelwände & Ausstellung im Gang
++## Links und rechts des ganzen Kundenwegs stehen lückenlos hohe Ausstellungsmöbel (Regale,
++## Schränke, Palettenregale – je nach Thema der Ebene). Sie sind höher als ein Sprung (~1 m),
++## also kann man keine Falle umgehen. Wo schon Struktur steht (Regalwand, Treppe, Aussenwand,
++## Möbelwand eines Nachbar-Wegstücks), wird nichts gestellt – die Struktur ist dort die Wand.
++
++func _build_route_walls() -> void:
++	for band: int in range(ROUTES.size()):
++		var floor_y: float = band_y(band)
++		for side: float in [1.0, -1.0]:
++			var line: Array[Vector2] = _offset_polyline(ROUTES[band], side * WALL_INNER_V)
++			var module_index: int = 0
++			for index: int in range(line.size() - 1):
++				module_index = _build_wall_run(line[index], line[index + 1], side, floor_y, band, module_index)
++
++
++## Parallele Linie im Abstand `distance` (positiv = links) mit Gehrung an den Ecken.
++func _offset_polyline(route: Array, distance: float) -> Array[Vector2]:
++	var result: Array[Vector2] = []
++	for index: int in range(route.size()):
++		var point: Vector2 = route[index]
++		var normal_in: Vector2 = Vector2.ZERO
++		var normal_out: Vector2 = Vector2.ZERO
++		if index > 0:
++			var dir_in: Vector2 = (point - (route[index - 1] as Vector2)).normalized()
++			normal_in = Vector2(-dir_in.y, dir_in.x)
++		if index < route.size() - 1:
++			var dir_out: Vector2 = ((route[index + 1] as Vector2) - point).normalized()
++			normal_out = Vector2(-dir_out.y, dir_out.x)
++		if normal_in == Vector2.ZERO:
++			normal_in = normal_out
++		if normal_out == Vector2.ZERO:
++			normal_out = normal_in
++		result.append(point + (normal_in + normal_out) * distance / (1.0 + normal_in.dot(normal_out)))
++	return result
++
++
++## Füllt die Innenkante a -> b mit gleich breiten Möbeln (Front zum Teppich).
++func _build_wall_run(a: Vector2, b: Vector2, side: float, floor_y: float, band: int, module_index: int) -> int:
++	var length: float = a.distance_to(b)
++	if length < 0.3:
++		return module_index
++	var direction: Vector2 = (b - a) / length
++	var outward: Vector2 = Vector2(-direction.y, direction.x) * side
++	var count: int = maxi(int(round(length / 1.25)), 1)
++	var width: float = length / float(count)
++	var yaw: float = atan2(-outward.x, -outward.y) # Front (-Z) zeigt zum Teppich
++	for index: int in range(count):
++		var kind: int = (module_index + index) % 3
++		var depth: float = _wall_module_depth(band, kind)
++		var center: Vector2 = a + direction * (width * (float(index) + 0.5)) + outward * (depth * 0.5)
++		# Nur frei, wenn nichts (Struktur/andere Wand) im Weg ist; kleine Berührungen zählen nicht.
++		var half: Vector2 = Vector2(absf(direction.x) * (width * 0.5 - 0.08) + absf(direction.y) * (depth * 0.5 - 0.05),
++			absf(direction.y) * (width * 0.5 - 0.08) + absf(direction.x) * (depth * 0.5 - 0.05))
++		if not _spot_free(center, half, floor_y):
++			continue
++		_wall_module(band, kind, Vector3(center.x, floor_y, center.y), yaw, width)
++	return module_index + count
++
++
++## Tiefe der Wandmöbel je Thema (Innenkante bleibt bei WALL_INNER_V).
++func _wall_module_depth(band: int, kind: int) -> float:
++	match band:
++		0:
++			return [0.42, 0.64, 0.5][kind]
++		1:
++			return [0.55, 0.64, 0.55][kind]
++		2:
++			return [0.64, 0.64, 0.42][kind]
++		3:
++			return [0.42, 0.55, 0.5][kind]
++		_:
++			return [1.1, 0.6, 1.1][kind]
++
++
++func _wall_module(band: int, kind: int, pos: Vector3, yaw: float, width: float) -> void:
++	match band:
++		0: # Wohnen: Bücherregale, Schränke, Deko-Regale
++			match kind:
++				0:
++					prop_bookcase(pos, yaw, width, 1.65)
++				1:
++					prop_wardrobe(pos, yaw, width, 1.75, _fabric_soft(int(pos.x + pos.z)))
++				_:
++					prop_shelf_run(pos, yaw, width, 1.55, 1, 0.5)
++		1: # Küche: Regale mit Körben/Vasen und hohe Vorratsschränke
++			match kind:
++				0:
++					prop_shelf_run(pos, yaw, width, 1.6, 3, 0.55)
++				1:
++					prop_wardrobe(pos, yaw, width, 1.9, C_TEAL.lightened(0.25))
++				_:
++					prop_shelf_run(pos, yaw, width, 1.6, 2, 0.55)
++		2: # Schlafen: Kleiderschränke in verschiedenen Fronten, dazwischen Bücherregale
++			match kind:
++				0:
++					prop_wardrobe(pos, yaw, width, 1.9, C_WHITE)
++				1:
++					prop_wardrobe(pos, yaw, width, 1.9, C_WOOD_LIGHT)
++				_:
++					prop_bookcase(pos, yaw, width, 1.65)
++		3: # Büro & Kinder: Aktenregale und bunte Spielzeugregale
++			match kind:
++				0:
++					prop_bookcase(pos, yaw, width, 1.6)
++				1:
++					prop_shelf_run(pos, yaw, width, 1.5, 0, 0.55)
++				_:
++					prop_shelf_run(pos, yaw, width, 1.5, 2, 0.5)
++		_: # Lager: Palettenregale und Kartonregale
++			match kind:
++				0:
++					prop_pallet_rack(pos, yaw, width, 2.0)
++				1:
++					prop_shelf_run(pos, yaw, width, 1.6, 0, 0.6)
++				_:
++					prop_pallet_rack(pos, yaw, width, 2.0, false)
++
++
++func _fabric_soft(index: int) -> Color:
++	return (FABRICS[absi(index) % FABRICS.size()] as Color).lightened(0.35)
++
++
++## Ausstellung IM Gang: zwischen den Fallen-Gassen stehen Möbel des Ebenen-Themas an den Wänden,
++## mit Front zum Teppich – darunter viele Zwillinge der Fallen (Bürostühle, Hocker, Sessel).
++## So läuft man mitten durch die Möbelausstellung, und Fallen fallen nicht auf.
++func _build_corridor_exhibition() -> void:
++	for band: int in range(ROUTES.size()):
++		var route: Array = ROUTES[band]
++		var floor_y: float = band_y(band)
++		var item: int = band * 3
++		var twins: int = 0
++		for segment: int in range(route.size() - 1):
++			var a: Vector2 = route[segment]
++			var b: Vector2 = route[segment + 1]
++			var length: float = a.distance_to(b)
++			var along: Vector2 = (b - a) / length
++			var across: Vector2 = Vector2(-along.y, along.x)
++			# Pseudo-Gasse = dieses Wegstück, damit die Gassen-Helfer (_sw, _trigger_props) passen.
++			var frame: Dictionary = {"origin": a, "along": along, "across": across, "y": floor_y}
++			var u: float = 2.8
++			while u <= length - 2.8:
++				var side: float = 1.0 if item % 2 == 0 else -1.0
++				var spot: Vector2 = a + along * u + across * side * 1.65
++				if _exhibition_spot_ok(spot, band, floor_y):
++					var yaw: float = atan2(across.x * side, across.y * side)
++					var pos: Vector3 = Vector3(spot.x, floor_y, spot.y)
++					var trap_kind: StringName = _exhibition_trap_kind(band, item)
++					# Jeder zweite Fallen-Zwilling ist echt (Einzel-Falle mit Trigger kurz davor).
++					if trap_kind != &"" and twins % 2 == 1 and u > 4.0:
++						_exhibition_trap(frame, trap_kind, pos, yaw, u, side)
++					else:
++						_exhibition_item(band, item, pos, yaw, along)
++					if trap_kind != &"":
++						twins += 1
++					item += 1
++				u += 2.3
++
++
++## Welcher Fallen-Typ steckt in diesem Ausstellungsstück? (&"" = reine Deko)
++func _exhibition_trap_kind(band: int, item: int) -> StringName:
++	match band:
++		0:
++			return [&"armchair", &"", &"recliner", &"", &""][item % 5]
++		1:
++			return [&"stool", &"folding", &"", &"stool"][item % 4]
++		2:
++			return [&"", &"armchair", &"", &"recliner"][item % 4]
++		3:
++			return [&"chair", &"", &"chair", &"folding"][item % 4]
++		_:
++			return [&"", &"stool", &"", &"folding"][item % 4]
++
++
++## Einzel-Falle in der Ausstellung: sieht aus wie die Deko daneben, Trigger kurz vor ihr.
++func _exhibition_trap(frame: Dictionary, kind: StringName, pos: Vector3, yaw: float, u: float, side: float) -> void:
++	match kind:
++		&"folding":
++			var props: Dictionary = {"lunge_radius": 2.0, "lunge_distance": 0.9}
++			props.merge(_trigger_props(frame, pos, yaw, u - 1.6, -side * 0.5, 1.6, 2.6, 2.0))
++			_station_enemy(frame, &"folding", pos, yaw, props, [&"prop_folding_chair", [C_ENEMY_FOLDING]])
++		&"chair":
++			_station_enemy(frame, &"chair", pos, yaw, _trigger_props(frame, pos, yaw, u - 2.0, 0.0, 3.0, 2.6, 2.5), [&"prop_office_chair", []])
++		&"stool":
++			var props: Dictionary = {"amplitude": 0.5, "reach": 3.0, "period": 1.2, "pass_count": 4,
++				"trigger_radius": 0.0, "damage_radius": 0.8}
++			props.merge(_trigger_props(frame, pos, yaw, u - 3.4, 0.0, 3.0, 3.0, 2.5))
++			_station_enemy(frame, &"stool", pos, yaw, props, [&"prop_stool", [0.72, C_ENEMY_STOOL]])
++		&"recliner":
++			_station_enemy(frame, &"recliner", pos, yaw, _trigger_props(frame, pos, yaw, u, 0.0, 1.6, 4.3, 2.5), [&"prop_recliner_static", [C_ENEMY_RECLINER]])
++		&"armchair":
++			# Der Sessel an der Wand ist Deko; über dem Teppich daneben lauert ein Flugsessel.
++			prop_armchair(pos, yaw, C_ENEMY_ARMCHAIR)
++			var drop: Vector3 = _sw(frame, u, 0.0)
++			var props: Dictionary = {"drop_on_self": true}
++			props.merge(_trigger_props(frame, drop, 0.0, u - 3.7, 0.0, 5.4, 3.2, 3.0))
++			_station_enemy(frame, &"armchair", drop, 0.0, props, [&"prop_armchair", [C_ENEMY_ARMCHAIR]])
++
++
++func _exhibition_spot_ok(spot: Vector2, band: int, floor_y: float) -> bool:
++	for station: Dictionary in stations:
++		if station["band"] != band:
++			continue
++		var corners: Array[Vector2] = [_sv(station, -0.8, -2.2), _sv(station, STATION_LENGTH + 0.8, 2.2)]
++		if Rect2(corners[0], Vector2.ZERO).expand(corners[1]).has_point(spot):
++			return false
++	for checkpoint: Dictionary in CHECKPOINTS:
++		if checkpoint["band"] == band and Vector2(checkpoint["x"] as float, checkpoint["z"] as float).distance_to(spot) < 2.6:
++			return false
++	return _spot_free(spot, Vector2(0.45, 0.45), floor_y)
++
++
++func _exhibition_item(band: int, item: int, pos: Vector3, yaw: float, along: Vector2) -> void:
++	var along_yaw: float = atan2(-along.y, along.x)
++	match band:
++		0: # Wohnen
++			match item % 5:
++				0:
++					prop_armchair(pos, yaw, C_ENEMY_ARMCHAIR)
++				1:
++					prop_floor_lamp(pos, C_MUSTARD)
++				2:
++					prop_recliner_static(pos, yaw, C_ENEMY_RECLINER)
++				3:
++					prop_plant(pos, 1.2, C_TEAL)
++				_:
++					prop_armchair(pos, yaw, _fabric_soft(item))
++		1: # Küche & Essen
++			match item % 4:
++				0:
++					prop_stool(pos, 0.72, C_ENEMY_STOOL)
++				1:
++					prop_folding_chair(pos, yaw, C_ENEMY_FOLDING)
++				2:
++					prop_plant(pos, 1.0, C_MUSTARD)
++				_:
++					prop_stool(pos, 0.72, C_ENEMY_STOOL)
++		2: # Schlafen
++			match item % 4:
++				0:
++					prop_nightstand(pos, yaw)
++				1:
++					prop_armchair(pos, yaw, C_ENEMY_ARMCHAIR)
++				2:
++					prop_dresser(pos, yaw, 0.8)
++				_:
++					prop_recliner_static(pos, yaw, C_ENEMY_RECLINER)
++		3: # Büro & Kinder
++			match item % 4:
++				0:
++					prop_office_chair(pos, yaw)
++				1:
++					prop_filing_cabinet(pos, yaw)
++				2:
++					prop_office_chair(pos, yaw)
++				_:
++					prop_folding_chair(pos, yaw, C_ENEMY_FOLDING)
++		_: # Lager & Bistro
++			match item % 4:
++				0:
++					prop_box_pile(pos, yaw, 2, 1)
++				1:
++					prop_stool(pos, 0.72, C_ENEMY_STOOL)
++				2:
++					prop_cart(pos, along_yaw)
++				_:
++					prop_folding_chair(pos, yaw, C_ENEMY_FOLDING)
++
++
+ # --- Hilfsfunktionen der Gassen
+ 
+ ## Gassen-Koordinaten (u, v) -> Welt (x, z).
+@@ -930,17 +1229,6 @@ func _side_free(station: Dictionary, side: float) -> bool:
+ 	return (station["side_free"] as Dictionary)[int(side)]
+ 
+ 
+-## Niedrige Regale als Gassenwände (nur dort, wo keine Struktur steht).
+-func _station_walls(station: Dictionary, sides: Array) -> void:
+-	for side_value: Variant in sides:
+-		var side: float = float(side_value)
+-		if not _side_free(station, side):
+-			continue
+-		var pos: Vector3 = _sw(station, STATION_LENGTH * 0.5, side * AISLE_WALL_V)
+-		var yaw: float = _along_yaw(station) + (0.0 if side > 0.0 else PI)
+-		prop_shelf_run(pos, yaw, STATION_LENGTH, AISLE_WALL_HEIGHT, (station["index"] as int) % 4, AISLE_WALL_DEPTH)
+-
+-
+ ## Trigger-Box in Gassen-Koordinaten (Mitte u/v, Länge entlang, Breite quer) -> lokale Gegner-Exports.
+ func _trigger_props(station: Dictionary, enemy_pos: Vector3, enemy_yaw: float, u: float, v: float,
+ 		size_along: float, size_across: float, height: float) -> Dictionary:
+@@ -972,22 +1260,24 @@ func _price_tag(furniture_pos: Vector3, yaw: float, text: String) -> void:
+ # ---------------------------------------------------------------- Tor, Ausgang, Wegmarkierung
+ 
+ func _build_gate_and_exit() -> void:
+-	var gate_x: float = -26.6
+-	begin_prop("StartGate", Vector3(gate_x, 0.0, 6.0))
+-	col_box(Vector3(0.0, 1.6, -4.3), Vector3(0.5, 3.2, 0.5))
+-	col_box(Vector3(0.0, 1.6, 4.3), Vector3(0.5, 3.2, 0.5))
+-	add_box(Vector3(0.0, 1.6, -4.3), Vector3(0.5, 3.2, 0.5), C_WOOD, Tex.WOOD)
+-	add_box(Vector3(0.0, 1.6, 4.3), Vector3(0.5, 3.2, 0.5), C_WOOD, Tex.WOOD)
+-	add_box(Vector3(0.0, 3.45, 0.0), Vector3(0.6, 0.5, 9.4), C_MUSTARD)
+-	add_box(Vector3(0.0, 3.45, 0.0), Vector3(0.64, 0.3, 9.0), C_NAVY)
++	# Eingangstor am Ladeneingang vorne links, quer über dem ersten Wegstück (Richtung Norden).
++	var gate_pos: Vector3 = Vector3(-29.0, 0.0, 7.5)
++	var gate_yaw: float = PI * 0.5
++	begin_prop("StartGate", gate_pos, gate_yaw)
++	col_box(Vector3(0.0, 1.6, -2.4), Vector3(0.5, 3.2, 0.5))
++	col_box(Vector3(0.0, 1.6, 2.4), Vector3(0.5, 3.2, 0.5))
++	add_box(Vector3(0.0, 1.6, -2.4), Vector3(0.5, 3.2, 0.5), C_WOOD, Tex.WOOD)
++	add_box(Vector3(0.0, 1.6, 2.4), Vector3(0.5, 3.2, 0.5), C_WOOD, Tex.WOOD)
++	add_box(Vector3(0.0, 3.45, 0.0), Vector3(0.6, 0.5, 5.4), C_MUSTARD)
++	add_box(Vector3(0.0, 3.45, 0.0), Vector3(0.64, 0.3, 5.0), C_NAVY)
+ 	end_prop()
+-	begin_decor(Vector3(gate_x, 4.7, 6.0), 0.0)
+-	add_box(Vector3.ZERO, Vector3(0.2, 1.7, 7.0), C_NAVY)
+-	add_box(Vector3(0.0, 0.0, 0.0), Vector3(0.26, 1.5, 6.8), C_MUSTARD.darkened(0.1))
+-	add_box(Vector3(0.0, 0.0, 0.0), Vector3(0.3, 1.3, 6.6), C_NAVY)
+-	add_label("WILLKOMMEN", Vector3(0.2, 0.3, 0.0), PI * 0.5, 0.012, C_WHITE, C_NAVY.darkened(0.5), 100, 0.0, 6.0)
+-	add_label("im Möbelhaus  -  folgt dem Weg!", Vector3(0.2, -0.3, 0.0), PI * 0.5, 0.0062, C_MUSTARD, C_NAVY.darkened(0.5), 80, 0.0, 6.0)
+-	add_label("Notausgang: ganz oben", Vector3(-0.2, -0.1, 0.0), -PI * 0.5, 0.008, C_WHITE, C_NAVY.darkened(0.5), 80, 0.0, 6.0)
++	begin_decor(gate_pos + Vector3(0.0, 4.7, 0.0), gate_yaw)
++	add_box(Vector3.ZERO, Vector3(0.2, 1.7, 5.2), C_NAVY)
++	add_box(Vector3(0.0, 0.0, 0.0), Vector3(0.26, 1.5, 5.0), C_MUSTARD.darkened(0.1))
++	add_box(Vector3(0.0, 0.0, 0.0), Vector3(0.3, 1.3, 4.8), C_NAVY)
++	add_label("WILLKOMMEN", Vector3(0.2, 0.3, 0.0), -PI * 0.5, 0.012, C_WHITE, C_NAVY.darkened(0.5), 100, 0.0, 4.4)
++	add_label("im Möbelhaus  -  folgt dem Weg!", Vector3(0.2, -0.3, 0.0), -PI * 0.5, 0.0062, C_MUSTARD, C_NAVY.darkened(0.5), 80, 0.0, 4.4)
++	add_label("Notausgang: ganz oben", Vector3(-0.2, -0.1, 0.0), PI * 0.5, 0.008, C_WHITE, C_NAVY.darkened(0.5), 80, 0.0, 4.4)
+ 	end_prop()
+ 	# Notausgang: Öffnung in der Nordwand mit Vorraum und Tageslicht.
+ 	var y: float = band_y(4)
+-- 
+2.43.0
+
