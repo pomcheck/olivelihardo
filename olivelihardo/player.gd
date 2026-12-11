@@ -20,10 +20,11 @@ const ROTATION_SPEED: float = 12.0
 
 @onready var visual_root: Node3D = $VisualRoot
 @onready var player_collision: CollisionShape3D = $CollisionShape3D
-@onready var left_leg_pivot: Node3D = $VisualRoot/LeftLegPivot
-@onready var right_leg_pivot: Node3D = $VisualRoot/RightLegPivot
-@onready var left_arm_pivot: Node3D = $VisualRoot/LeftArmPivot
-@onready var right_arm_pivot: Node3D = $VisualRoot/RightArmPivot
+# Die Figur (player_model.gd) baut ihre Gelenke selbst; die Emotes drehen diese Pivots direkt.
+@onready var left_leg_pivot: Node3D = visual_root.get("left_leg_pivot") as Node3D
+@onready var right_leg_pivot: Node3D = visual_root.get("right_leg_pivot") as Node3D
+@onready var left_arm_pivot: Node3D = visual_root.get("left_arm_pivot") as Node3D
+@onready var right_arm_pivot: Node3D = visual_root.get("right_arm_pivot") as Node3D
 
 var health: int = 1
 var score: int = 0
@@ -57,6 +58,7 @@ func _ready() -> void:
 	_has_checkpoint = true
 	health = max_health
 	_facing_yaw = visual_root.rotation.y
+	visual_root.connect("footstep", _on_footstep)
 	var source_shape: CapsuleShape3D = player_collision.shape as CapsuleShape3D
 	if source_shape != null:
 		var unique_shape: CapsuleShape3D = source_shape.duplicate() as CapsuleShape3D
@@ -134,7 +136,10 @@ func _physics_process(delta: float) -> void:
 	velocity.z = horizontal_velocity.z
 
 	var was_airborne: bool = _air_time > 0.15
+	var fall_time: float = _air_time
 	move_and_slide()
+	if was_airborne and is_on_floor() and fall_time > 0.3:
+		SoundManager.play_sfx_varied(&"land", -5.0, 0.05)
 	_update_noise(delta, was_airborne)
 
 
@@ -194,6 +199,7 @@ func take_damage(amount: int) -> void:
 		_respawning = true
 		velocity = Vector3.ZERO
 		SoundManager.play_sfx(&"hit")
+		SoundManager.play_sfx_varied(&"grunt", 1.0, 0.05)
 		flash_damage()
 		death_started.emit()
 
@@ -281,29 +287,25 @@ func _update_sneak_pose(delta: float) -> void:
 	player_collision.position.y = capsule.height * 0.5
 
 
-func _update_run_animation(delta: float, is_running: bool) -> void:
+func _update_run_animation(delta: float, _is_running: bool) -> void:
 	if _active_emote != &"":
 		_update_dance_animation(delta)
 		return
 
-	if is_running:
-		_run_cycle += delta * 11.0
-		var swing: float = sin(_run_cycle) * 0.55
-		left_leg_pivot.rotation.x = swing
-		right_leg_pivot.rotation.x = -swing
-		left_arm_pivot.rotation.x = -swing * 0.65
-		right_arm_pivot.rotation.x = swing * 0.65
-		var speed_factor: float = clampf(Vector2(velocity.x, velocity.z).length() / SPEED, 0.0, 1.0)
-		visual_root.position.y = -0.22 if _is_sneaking else absf(sin(_run_cycle * 2.0)) * 0.075 * speed_factor
-	else:
-		var recovery: float = minf(delta * 10.0, 1.0)
-		left_leg_pivot.rotation.x = lerpf(left_leg_pivot.rotation.x, 0.0, recovery)
-		right_leg_pivot.rotation.x = lerpf(right_leg_pivot.rotation.x, 0.0, recovery)
-		left_arm_pivot.rotation.x = lerpf(left_arm_pivot.rotation.x, 0.0, recovery)
-		right_arm_pivot.rotation.x = lerpf(right_arm_pivot.rotation.x, 0.0, recovery)
-		visual_root.position.y = lerpf(visual_root.position.y, -0.22 if _is_sneaking else 0.0, recovery)
+	# Gehen, Schleichen, Springen: die Figur animiert sich selbst (weich, an die Strecke gekoppelt).
+	var horizontal_speed: float = Vector2(velocity.x, velocity.z).length()
+	visual_root.call("update_locomotion", delta, horizontal_speed, SPEED, is_on_floor(), _is_sneaking)
+	visual_root.position.y = 0.0
 	_turn_lean = lerpf(_turn_lean, -clampf(velocity.x * 0.035, -0.12, 0.12), minf(delta * 8.0, 1.0))
 	visual_root.rotation.z = _turn_lean
+
+
+## Leise Schritte genau beim Fussaufsatz (abwechselnd zwei Varianten, beim Schleichen ganz leise).
+func _on_footstep(is_left: bool) -> void:
+	if _is_sneaking:
+		SoundManager.play_sfx_varied(&"step_soft", -12.0, 0.08)
+	else:
+		SoundManager.play_sfx_varied(&"step_a" if is_left else &"step_b", -7.0, 0.07)
 
 
 func _update_dance_animation(delta: float) -> void:
@@ -314,11 +316,12 @@ func _update_dance_animation(delta: float) -> void:
 		return
 
 	var dance_cycle: float = sin(_emote_time * TAU * 1.5)
+	visual_root.call("neutral_secondary")
 	left_arm_pivot.rotation.x = 0.0
 	right_arm_pivot.rotation.x = 0.0
 	left_leg_pivot.rotation.x = 0.0
 	right_leg_pivot.rotation.x = 0.0
-	visual_root.position.y = -0.22 if _is_sneaking else 0.0
+	visual_root.position.y = 0.0
 	match _active_emote:
 		&"groove":
 			left_arm_pivot.rotation.x = dance_cycle * 0.9

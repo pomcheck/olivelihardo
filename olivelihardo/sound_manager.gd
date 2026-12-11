@@ -7,6 +7,8 @@ const EFFECT_NAMES: Array[StringName] = [
 	&"alert", &"puff", &"teleport", &"pop", &"whoosh", &"slam",
 	# Tells der Möbel-Fallen (immer gleich, nie von Deko-Möbeln):
 	&"creak", &"click", &"clack", &"whir", &"thump",
+	# Spielerfigur: Schritte (zwei Varianten + leise beim Schleichen), Landung, Todes-Stöhnen.
+	&"step_a", &"step_b", &"step_soft", &"land", &"grunt",
 ]
 ## Anzahl gleichzeitiger 3D-Stimmen für positionale Effekte (play_sfx_at).
 const POSITIONAL_VOICES: int = 8
@@ -98,6 +100,23 @@ func _get_listener_position() -> Vector3:
 	return Vector3.INF
 
 
+## Wie play_sfx, aber mit leichter Zufalls-Variation von Tonhöhe/Lautstärke (z. B. Schritte),
+## damit sich gleiche Geräusche nicht mechanisch anhören.
+func play_sfx_varied(effect_name: StringName, volume_offset_db: float = 0.0, pitch_jitter: float = 0.06) -> void:
+	if not _effect_players.has(effect_name):
+		push_warning("Unknown sound effect: %s" % effect_name)
+		return
+	var voices: Array[AudioStreamPlayer] = _effect_players[effect_name]
+	var chosen: AudioStreamPlayer = voices[0]
+	for effect_player: AudioStreamPlayer in voices:
+		if not effect_player.playing:
+			chosen = effect_player
+			break
+	chosen.pitch_scale = 1.0 + randf_range(-pitch_jitter, pitch_jitter)
+	chosen.volume_db = BASE_VOLUME_DB + volume_offset_db + randf_range(-1.5, 0.5)
+	chosen.play()
+
+
 func _play_voice(effect_name: StringName, volume_db: float) -> void:
 	if not _effect_players.has(effect_name):
 		push_warning("Unknown sound effect: %s" % effect_name)
@@ -120,6 +139,17 @@ func _play_next_music_track() -> void:
 
 
 func _make_effect(effect_name: StringName) -> AudioStreamWAV:
+	match effect_name:
+		&"step_a":
+			return _to_wav(_synth_step(82.0, 1700.0, 1.0, 11))
+		&"step_b":
+			return _to_wav(_synth_step(70.0, 1400.0, 0.95, 29))
+		&"step_soft":
+			return _to_wav(_synth_step(65.0, 900.0, 0.45, 47))
+		&"land":
+			return _to_wav(_synth_land())
+		&"grunt":
+			return _to_wav(_synth_grunt())
 	var duration: float = _effect_duration(effect_name)
 	var frame_count: int = int(SAMPLE_RATE * duration)
 	var samples: PackedByteArray = PackedByteArray()
@@ -228,6 +258,98 @@ func _make_effect(effect_name: StringName) -> AudioStreamWAV:
 	stream.stereo = false
 	stream.data = samples
 	return stream
+
+
+# ---------------------------------------------------------------- Spieler-Geräusche
+
+func _to_wav(buffer: PackedFloat32Array) -> AudioStreamWAV:
+	var samples: PackedByteArray = PackedByteArray()
+	samples.resize(buffer.size() * 2)
+	for frame: int in range(buffer.size()):
+		samples.encode_s16(frame * 2, int(clampf(buffer[frame], -1.0, 1.0) * 32767.0))
+	var stream: AudioStreamWAV = AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = SAMPLE_RATE
+	stream.stereo = false
+	stream.data = samples
+	return stream
+
+
+## Turnschuh auf Fliesen: kurzer, weicher Absatz-"Tock" plus ein Hauch Reibegeräusch.
+func _synth_step(thump_hz: float, scuff_cutoff: float, level: float, seed_value: int) -> PackedFloat32Array:
+	var rng_local: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng_local.seed = seed_value
+	var count: int = int(SAMPLE_RATE * 0.12)
+	var out: PackedFloat32Array = PackedFloat32Array()
+	out.resize(count)
+	var low: float = 0.0
+	var band_low: float = 0.0
+	var high_coeff: float = 1.0 - exp(-TAU * scuff_cutoff / SAMPLE_RATE)
+	var low_coeff: float = 1.0 - exp(-TAU * 250.0 / SAMPLE_RATE)
+	var phase: float = 0.0
+	for frame: int in range(count):
+		var time: float = float(frame) / SAMPLE_RATE
+		phase += TAU * thump_hz * (1.0 - time * 2.5) / SAMPLE_RATE
+		var thump: float = sin(phase) * exp(-time * 38.0) * 0.55
+		var noise: float = rng_local.randf_range(-1.0, 1.0)
+		low += (noise - low) * high_coeff
+		band_low += (low - band_low) * low_coeff
+		var scuff: float = (low - band_low) * exp(-time * 55.0) * minf(time * 400.0, 1.0) * 0.6
+		out[frame] = (thump + scuff) * level * 0.5
+	return out
+
+
+## Landung nach einem Sprung: tieferer, dumpfer Aufprall.
+func _synth_land() -> PackedFloat32Array:
+	var count: int = int(SAMPLE_RATE * 0.22)
+	var out: PackedFloat32Array = PackedFloat32Array()
+	out.resize(count)
+	var low: float = 0.0
+	var phase: float = 0.0
+	for frame: int in range(count):
+		var time: float = float(frame) / SAMPLE_RATE
+		phase += TAU * lerpf(72.0, 42.0, time / 0.22) / SAMPLE_RATE
+		low += (randf_range(-1.0, 1.0) - low) * 0.12
+		out[frame] = (sin(phase) * exp(-time * 16.0) * 0.7 + low * exp(-time * 30.0) * 0.5) * 0.55
+	return out
+
+
+## Kurzes, gepresstes Stöhnen ("Ugh"): Stimmband-Pulse mit fallender Tonhöhe, gefiltert durch
+## die Formanten des Vokals "uh" (Vokaltrakt), dazu etwas Atemrauschen.
+func _synth_grunt() -> PackedFloat32Array:
+	var duration: float = 0.55
+	var count: int = int(SAMPLE_RATE * duration)
+	var out: PackedFloat32Array = PackedFloat32Array()
+	out.resize(count)
+	var formants: Array = [[640.0, 90.0, 1.0], [1080.0, 120.0, 0.55], [2450.0, 170.0, 0.18]]
+	var states: Array = []
+	for formant: Array in formants:
+		var radius: float = exp(-PI * (formant[1] as float) / SAMPLE_RATE)
+		var theta: float = TAU * (formant[0] as float) / SAMPLE_RATE
+		states.append({"a1": 2.0 * radius * cos(theta), "a2": -radius * radius, "gain": (formant[2] as float) * (1.0 - radius), "y1": 0.0, "y2": 0.0})
+	var phase: float = 0.0
+	var peak: float = 0.0001
+	for frame: int in range(count):
+		var time: float = float(frame) / SAMPLE_RATE
+		var progress: float = time / duration
+		# Tonhöhe: kurzer Anstieg (Anstrengung), dann Abfall; leichtes Zittern = rauere Stimme.
+		var pitch: float = lerpf(150.0, 88.0, pow(progress, 0.7)) * (1.0 + 0.04 * sin(TAU * 7.0 * time)) + randf_range(-2.0, 2.0)
+		phase = fposmod(phase + pitch / SAMPLE_RATE, 1.0)
+		var glottal: float = (1.0 - phase * 2.0) if phase < 0.6 else -0.2 # stumpfer Sägezahn-Puls
+		var breath: float = randf_range(-1.0, 1.0) * (0.25 + 0.35 * progress)
+		var envelope: float = minf(time / 0.025, 1.0) * pow(1.0 - progress, 1.6) * (0.85 + 0.15 * sin(TAU * 31.0 * time))
+		var source: float = (glottal * (1.0 - 0.5 * progress) + breath) * envelope
+		var voiced: float = 0.0
+		for state: Dictionary in states:
+			var y: float = (state["gain"] as float) * source + (state["a1"] as float) * (state["y1"] as float) + (state["a2"] as float) * (state["y2"] as float)
+			state["y2"] = state["y1"]
+			state["y1"] = y
+			voiced += y
+		out[frame] = voiced
+		peak = maxf(peak, absf(voiced))
+	for frame: int in range(count):
+		out[frame] = out[frame] / peak * 0.8
+	return out
 
 
 func _effect_duration(effect_name: StringName) -> float:

@@ -2,61 +2,13 @@
 
 [ext_resource type="Script" uid="uid://bkp1j5ouu4m3x" path="res://player.gd" id="1_player"]
 [ext_resource type="Script" path="res://hud.gd" id="2_hud"]
-[ext_resource type="Texture2D" path="res://textures/upholstery_weave.svg" id="6_fabric"]
 [ext_resource type="Script" path="res://showroom_level.gd" id="11_level"]
 [ext_resource type="Script" path="res://fps_counter.gd" id="12_fps"]
-
-[sub_resource type="StandardMaterial3D" id="PlayerSkinMaterial"]
-albedo_color = Color(0.24, 0.15, 0.1, 1)
-roughness = 0.6
-
-[sub_resource type="StandardMaterial3D" id="PlayerHairMaterial"]
-albedo_color = Color(0.055, 0.035, 0.025, 1)
-roughness = 0.9
-
-[sub_resource type="StandardMaterial3D" id="PlayerShirtMaterial"]
-albedo_texture = ExtResource("6_fabric")
-albedo_color = Color(0.12, 0.45, 0.85, 1)
-roughness = 0.9
-uv1_scale = Vector3(3, 3, 1)
-
-[sub_resource type="StandardMaterial3D" id="PlayerPantsMaterial"]
-albedo_color = Color(0.08, 0.16, 0.28, 1)
-roughness = 0.9
-
-[sub_resource type="StandardMaterial3D" id="PlayerShoeMaterial"]
-albedo_color = Color(0.08, 0.065, 0.055, 1)
-roughness = 0.6
+[ext_resource type="Script" path="res://player_model.gd" id="13_model"]
 
 [sub_resource type="CapsuleShape3D" id="PlayerShape"]
 radius = 0.4
 height = 1.8
-
-[sub_resource type="BoxMesh" id="PlayerTorsoMesh"]
-material = SubResource("PlayerShirtMaterial")
-size = Vector3(0.62, 0.72, 0.38)
-
-[sub_resource type="SphereMesh" id="PlayerHeadMesh"]
-material = SubResource("PlayerSkinMaterial")
-radius = 0.22
-height = 0.44
-
-[sub_resource type="SphereMesh" id="PlayerHairMesh"]
-material = SubResource("PlayerHairMaterial")
-radius = 0.235
-height = 0.28
-
-[sub_resource type="BoxMesh" id="PlayerArmMesh"]
-material = SubResource("PlayerShirtMaterial")
-size = Vector3(0.18, 0.62, 0.2)
-
-[sub_resource type="BoxMesh" id="PlayerLegMesh"]
-material = SubResource("PlayerPantsMaterial")
-size = Vector3(0.22, 0.48, 0.28)
-
-[sub_resource type="BoxMesh" id="PlayerShoeMesh"]
-material = SubResource("PlayerShoeMaterial")
-size = Vector3(0.3, 0.14, 0.4)
 
 [sub_resource type="Environment" id="Environment_Empty"]
 background_mode = 1
@@ -125,63 +77,7 @@ near = 0.5
 
 [node name="VisualRoot" type="Node3D" parent="Player"]
 rotation = Vector3(0, -1.5708, 0)
-
-[node name="Torso" type="MeshInstance3D" parent="Player/VisualRoot"]
-position = Vector3(0, 1.05, 0)
-mesh = SubResource("PlayerTorsoMesh")
-
-[node name="Head" type="MeshInstance3D" parent="Player/VisualRoot"]
-position = Vector3(0, 1.68, 0)
-mesh = SubResource("PlayerHeadMesh")
-
-[node name="Hair" type="MeshInstance3D" parent="Player/VisualRoot"]
-position = Vector3(0, 1.83, 0)
-scale = Vector3(1, 0.55, 1)
-mesh = SubResource("PlayerHairMesh")
-
-[node name="LeftArmPivot" type="Node3D" parent="Player/VisualRoot"]
-position = Vector3(-0.4, 1.36, 0)
-
-[node name="LeftArm" type="MeshInstance3D" parent="Player/VisualRoot/LeftArmPivot"]
-position = Vector3(0, -0.26, 0)
-mesh = SubResource("PlayerArmMesh")
-
-[node name="LeftHand" type="MeshInstance3D" parent="Player/VisualRoot/LeftArmPivot"]
-position = Vector3(0, -0.58, 0)
-mesh = SubResource("PlayerHeadMesh")
-
-[node name="RightArmPivot" type="Node3D" parent="Player/VisualRoot"]
-position = Vector3(0.4, 1.36, 0)
-
-[node name="RightArm" type="MeshInstance3D" parent="Player/VisualRoot/RightArmPivot"]
-position = Vector3(0, -0.26, 0)
-mesh = SubResource("PlayerArmMesh")
-
-[node name="RightHand" type="MeshInstance3D" parent="Player/VisualRoot/RightArmPivot"]
-position = Vector3(0, -0.58, 0)
-mesh = SubResource("PlayerHeadMesh")
-
-[node name="LeftLegPivot" type="Node3D" parent="Player/VisualRoot"]
-position = Vector3(-0.16, 0.48, 0)
-
-[node name="LeftLeg" type="MeshInstance3D" parent="Player/VisualRoot/LeftLegPivot"]
-position = Vector3(0, -0.24, 0)
-mesh = SubResource("PlayerLegMesh")
-
-[node name="LeftFoot" type="MeshInstance3D" parent="Player/VisualRoot/LeftLegPivot"]
-position = Vector3(0, -0.41, 0.04)
-mesh = SubResource("PlayerShoeMesh")
-
-[node name="RightLegPivot" type="Node3D" parent="Player/VisualRoot"]
-position = Vector3(0.16, 0.48, 0)
-
-[node name="RightLeg" type="MeshInstance3D" parent="Player/VisualRoot/RightLegPivot"]
-position = Vector3(0, -0.24, 0)
-mesh = SubResource("PlayerLegMesh")
-
-[node name="RightFoot" type="MeshInstance3D" parent="Player/VisualRoot/RightLegPivot"]
-position = Vector3(0, -0.41, 0.04)
-mesh = SubResource("PlayerShoeMesh")
+script = ExtResource("13_model")
 
 [node name="HUD" type="CanvasLayer" parent="."]
 script = ExtResource("2_hud")
