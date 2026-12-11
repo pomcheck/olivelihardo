@@ -5,7 +5,6 @@ extends Node3D
 ## - Jedes begehbare/blockierende Objekt bekommt einen StaticBody3D mit exakt
 ##   anliegenden CollisionShape3D-Knoten (Quader oder konvexe Keile für Treppen/Rampen).
 
-const SURFACE_SHADER: Shader = preload("res://shaders/realistic_surface.gdshader")
 const WOOD_TEXTURE: Texture2D = preload("res://textures/oak_grain.svg")
 const TILE_TEXTURE: Texture2D = preload("res://textures/cream_tile.svg")
 const FABRIC_TEXTURE: Texture2D = preload("res://textures/upholstery_weave.svg")
@@ -70,16 +69,18 @@ func init_kit() -> void:
 	_materials[Tex.GLOW] = glow
 
 
-## surface_kind: 0 Lack/Kunststoff, 1 Holz, 2 Fliesen, 3 Stoff (siehe realistic_surface.gdshader).
-func _make_surface_material(texture: Texture2D, texture_scale: float, surface_kind: int) -> ShaderMaterial:
-	var material: ShaderMaterial = ShaderMaterial.new()
-	material.shader = SURFACE_SHADER
-	material.set_shader_parameter("surface_kind", surface_kind)
-	material.set_shader_parameter("use_vertex_color", true)
-	material.set_shader_parameter("use_albedo_texture", texture != null)
-	material.set_shader_parameter("texture_scale", Vector2(texture_scale, texture_scale))
+## Normales Godot-Material (kein eigener Shader): Farbe kommt aus den Eckpunkten, optional eine
+## Textur (Holz, Fliesen, Stoff). surface_kind steuert nur die Rauheit: 0 Lack/Kunststoff,
+## 1 Holz, 2 Fliesen (glänzend), 3 Stoff (matt).
+func _make_surface_material(texture: Texture2D, texture_scale: float, surface_kind: int) -> StandardMaterial3D:
+	var material: StandardMaterial3D = StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.vertex_color_is_srgb = true
+	material.roughness = [0.55, 0.6, 0.35, 0.9][surface_kind]
 	if texture != null:
-		material.set_shader_parameter("albedo_texture", texture)
+		material.albedo_texture = texture
+		material.uv1_scale = Vector3(texture_scale, texture_scale, 1.0)
+		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	return material
 
 
