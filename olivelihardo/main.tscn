@@ -110,7 +110,7 @@ environment = SubResource("Environment_Empty")
 script = ExtResource("11_level")
 
 [node name="Player" type="CharacterBody3D" parent="." unique_id=2118346341 groups=["player"]]
-position = Vector3(-29.5, 0.05, 6)
+position = Vector3(-29, 0.05, 11)
 script = ExtResource("1_player")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Player" unique_id=1898230759]
