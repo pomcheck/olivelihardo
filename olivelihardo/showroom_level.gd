@@ -986,86 +986,63 @@ func _offset_polyline(route: Array, distance: float) -> Array[Vector2]:
 	return result
 
 
-## Füllt die Innenkante a -> b mit gleich breiten Möbeln (Front zum Teppich).
+## Füllt die Innenkante a -> b mit gleich breiten Elementen EINES Wandsystems (Front zum Teppich).
+## Pro gerade Strecke eine Farbe/Front – so wirkt jede Wand wie ein geplantes Stück Ausstellung.
 func _build_wall_run(a: Vector2, b: Vector2, side: float, floor_y: float, band: int, module_index: int) -> int:
 	var length: float = a.distance_to(b)
 	if length < 0.3:
 		return module_index
 	var direction: Vector2 = (b - a) / length
 	var outward: Vector2 = Vector2(-direction.y, direction.x) * side
-	var count: int = maxi(int(round(length / 1.25)), 1)
+	var target: float = [1.2, 1.2, 1.0, 1.2, 2.4][band]
+	var count: int = maxi(int(round(length / target)), 1)
 	var width: float = length / float(count)
 	var yaw: float = atan2(-outward.x, -outward.y) # Front (-Z) zeigt zum Teppich
+	var depth: float = _wall_depth(band)
+	var run_id: int = absi(int(round(a.x * 3.0 + a.y * 5.0 + side * 11.0)))
 	for index: int in range(count):
-		var kind: int = (module_index + index) % 3
-		var depth: float = _wall_module_depth(band, kind)
 		var center: Vector2 = a + direction * (width * (float(index) + 0.5)) + outward * (depth * 0.5)
 		# Nur frei, wenn nichts (Struktur/andere Wand) im Weg ist; kleine Berührungen zählen nicht.
 		var half: Vector2 = Vector2(absf(direction.x) * (width * 0.5 - 0.08) + absf(direction.y) * (depth * 0.5 - 0.05),
 			absf(direction.y) * (width * 0.5 - 0.08) + absf(direction.x) * (depth * 0.5 - 0.05))
 		if not _spot_free(center, half, floor_y):
 			continue
-		_wall_module(band, kind, Vector3(center.x, floor_y, center.y), yaw, width)
+		_wall_module(band, run_id, module_index + index, Vector3(center.x, floor_y, center.y), yaw, width, count, index)
 	return module_index + count
 
 
-## Tiefe der Wandmöbel je Thema (Innenkante bleibt bei WALL_INNER_V).
-func _wall_module_depth(band: int, kind: int) -> float:
-	match band:
-		0:
-			return [0.42, 0.64, 0.5][kind]
-		1:
-			return [0.55, 0.64, 0.55][kind]
-		2:
-			return [0.64, 0.64, 0.42][kind]
-		3:
-			return [0.42, 0.55, 0.5][kind]
-		_:
-			return [1.1, 0.6, 1.1][kind]
+## Tiefe des Wandsystems je Ebene (Innenkante bleibt bei WALL_INNER_V).
+func _wall_depth(band: int) -> float:
+	return [0.2, 0.62, 0.6, 0.42, 1.1][band]
 
 
-func _wall_module(band: int, kind: int, pos: Vector3, yaw: float, width: float) -> void:
+## Ruhige Wandfarben je Ebene; eine Farbe pro gerader Strecke.
+const WALL_PAINTS: Array[Color] = [Color(0.86, 0.8, 0.7), Color(0.66, 0.74, 0.64), Color(0.62, 0.7, 0.78),
+	Color(0.84, 0.66, 0.56), Color(0.9, 0.87, 0.8)]
+const KITCHEN_FRONTS: Array[Color] = [Color(0.56, 0.66, 0.55), Color(0.94, 0.93, 0.9), Color(0.2, 0.3, 0.42),
+	Color(0.83, 0.68, 0.48)]
+const WARDROBE_FINISHES: Array[Color] = [Color(0.95, 0.94, 0.91), Color(0.82, 0.66, 0.45), Color(0.95, 0.94, 0.91),
+	Color(0.66, 0.66, 0.66)]
+
+
+func _wall_module(band: int, run_id: int, module: int, pos: Vector3, yaw: float, width: float, count: int, index: int) -> void:
 	match band:
-		0: # Wohnen: Bücherregale, Schränke, Deko-Regale
-			match kind:
-				0:
-					prop_bookcase(pos, yaw, width, 1.65)
-				1:
-					prop_wardrobe(pos, yaw, width, 1.75, _fabric_soft(int(pos.x + pos.z)))
-				_:
-					prop_shelf_run(pos, yaw, width, 1.55, 1, 0.5)
-		1: # Küche: Regale mit Körben/Vasen und hohe Vorratsschränke
-			match kind:
-				0:
-					prop_shelf_run(pos, yaw, width, 1.6, 3, 0.55)
-				1:
-					prop_wardrobe(pos, yaw, width, 1.9, C_TEAL.lightened(0.25))
-				_:
-					prop_shelf_run(pos, yaw, width, 1.6, 2, 0.55)
-		2: # Schlafen: Kleiderschränke in verschiedenen Fronten, dazwischen Bücherregale
-			match kind:
-				0:
-					prop_wardrobe(pos, yaw, width, 1.9, C_WHITE)
-				1:
-					prop_wardrobe(pos, yaw, width, 1.9, C_WOOD_LIGHT)
-				_:
-					prop_bookcase(pos, yaw, width, 1.65)
-		3: # Büro & Kinder: Aktenregale und bunte Spielzeugregale
-			match kind:
-				0:
-					prop_bookcase(pos, yaw, width, 1.6)
-				1:
-					prop_shelf_run(pos, yaw, width, 1.5, 0, 0.55)
-				_:
-					prop_shelf_run(pos, yaw, width, 1.5, 2, 0.5)
-		_: # Lager: Palettenregale und Kartonregale
-			match kind:
-				0:
-					prop_pallet_rack(pos, yaw, width, 2.0)
-				1:
-					prop_shelf_run(pos, yaw, width, 1.6, 0, 0.6)
-				_:
-					prop_pallet_rack(pos, yaw, width, 2.0, false)
+		0: # Wohnen: gestrichene Ausstellungswände mit Bildern, Regalen und Leuchten
+			var deco: int = [0, 4, 1, 4, 2, 3, 4][module % 7]
+			prop_partition_wall(pos, yaw, width, 2.3, 0.2, WALL_PAINTS[run_id % WALL_PAINTS.size()], deco)
+		1: # Küche: durchgehende Küchenzeilen; an den Enden Hochschränke
+			var variant: int = 0
+			if index == 0 or index == count - 1:
+				variant = 3 if (run_id + index) % 2 == 0 else 4
+			elif index % 4 == 2:
+				variant = 1 if (run_id + index) % 8 < 4 else 2
+			prop_kitchen_wall(pos, yaw, width, KITCHEN_FRONTS[run_id % KITCHEN_FRONTS.size()], variant)
+		2: # Schlafen: Einbau-Kleiderschränke
+			prop_wardrobe_wall(pos, yaw, width, WARDROBE_FINISHES[run_id % WARDROBE_FINISHES.size()], module)
+		3: # Büro & Kinder: Würfelregale
+			prop_cube_shelf(pos, yaw, width, 1.55, C_WHITE, module)
+		_: # Lager: Palettenregale
+			prop_pallet_rack(pos, yaw, width, 2.0, module % 4 != 3)
 
 
 func _fabric_soft(index: int) -> Color:

@@ -727,6 +727,139 @@ func prop_planter_barrier(pos: Vector3, yaw: float, length: float) -> void:
 	end_prop()
 
 
+# ---------------------------------------------------------------- Gangwände (ein System pro Ebene)
+## Alle Gangwand-Elemente: Ursprung = Bodenmitte, Front (-Z) zeigt zum Gang, Breite entlang X.
+## Nebeneinander gestellt ergeben gleiche Elemente eine durchgehende, ruhige Wand.
+
+## Wohnen: gestrichene Ausstellungswand mit Sockelleiste, Abdeckleiste und Wanddeko.
+## deco: 0 Bild, 1 Wandregal, 2 Wandleuchte, 3 zwei kleine Bilder, sonst leer.
+func prop_partition_wall(pos: Vector3, yaw: float, width: float, height: float, depth: float, color: Color, deco: int) -> void:
+	begin_prop("PartitionWall", pos, yaw)
+	_vb(Vector3(0.0, height * 0.5, 0.0), Vector3(width, height, depth), color)
+	_vb(Vector3(0.0, 0.055, 0.0), Vector3(width + 0.004, 0.11, depth + 0.03), C_WHITE)
+	_vb(Vector3(0.0, height + 0.02, 0.0), Vector3(width + 0.006, 0.04, depth + 0.05), C_WHITE)
+	var front: float = -depth * 0.5
+	match deco:
+		0:
+			var accent: Color = FABRICS[absi(int(pos.x * 7.0 + pos.z * 3.0)) % FABRICS.size()]
+			_vb(Vector3(0.0, 1.45, front - 0.02), Vector3(minf(width - 0.3, 0.9), 0.65, 0.03), C_WOOD_DARK)
+			_vb(Vector3(0.0, 1.45, front - 0.04), Vector3(minf(width - 0.3, 0.9) - 0.1, 0.55, 0.02), C_CREAM)
+			_vb(Vector3(-0.12, 1.4, front - 0.055), Vector3(0.3, 0.3, 0.02), accent)
+			_vb(Vector3(0.14, 1.5, front - 0.06), Vector3(0.22, 0.24, 0.02), accent.lightened(0.35))
+		1:
+			_vb(Vector3(0.0, 1.3, front - 0.12), Vector3(minf(width - 0.2, 1.0), 0.04, 0.24), C_WOOD_LIGHT, Tex.WOOD)
+			add_cylinder(Vector3(-0.25, 1.32, front - 0.12), 0.06, 0.04, 0.24, C_TEAL.lightened(0.2), Tex.NONE, 7)
+			add_cylinder(Vector3(-0.08, 1.32, front - 0.12), 0.045, 0.06, 0.16, C_CREAM, Tex.NONE, 7)
+			for book: int in range(4):
+				_vb(Vector3(0.14 + book * 0.05, 1.43, front - 0.12), Vector3(0.04, 0.22, 0.17), BOOK_COLORS[book % BOOK_COLORS.size()])
+		2:
+			_vb(Vector3(0.0, 1.75, front - 0.03), Vector3(0.12, 0.2, 0.05), C_CHARCOAL)
+			add_cylinder(Vector3(0.0, 1.8, front - 0.12), 0.09, 0.06, 0.16, C_CREAM, Tex.GLOW, 8)
+		3:
+			for side: float in [-1.0, 1.0]:
+				_vb(Vector3(side * 0.24, 1.5, front - 0.02), Vector3(0.36, 0.44, 0.03), C_WHITE)
+				_vb(Vector3(side * 0.24, 1.5, front - 0.04), Vector3(0.28, 0.36, 0.02), (C_SAGE if side < 0.0 else C_SKY).darkened(0.1))
+	_cb(Vector3(0.0, height * 0.5, 0.0), Vector3(width, height + 0.04, depth))
+	end_prop()
+
+
+## Küche: durchgehende Küchenzeile (Unterschränke, Arbeitsplatte, Fliesenspiegel, Oberschränke).
+## variant: 0 normal, 1 Spüle, 2 Kochfeld, 3 Kühlschrank-Hochschrank, 4 Backofen-Hochschrank.
+func prop_kitchen_wall(pos: Vector3, yaw: float, width: float, front: Color, variant: int) -> void:
+	begin_prop("KitchenWall", pos, yaw)
+	var depth: float = 0.62
+	var back: float = depth * 0.5
+	var height: float = 2.3
+	_vb(Vector3(0.0, height * 0.5, back - 0.03), Vector3(width, height, 0.06), C_CREAM.lightened(0.3), Tex.TILE)
+	if variant >= 3:
+		var tower: Color = C_METAL.lightened(0.15) if variant == 3 else front
+		_vb(Vector3(0.0, 1.1, 0.02), Vector3(width - 0.01, 2.2, depth - 0.06), tower)
+		if variant == 3:
+			_vb(Vector3(0.0, 1.5, -back + 0.005), Vector3(width - 0.02, 0.012, 0.02), C_CHARCOAL)
+			_vb(Vector3(-0.08, 1.25, -back - 0.01), Vector3(0.03, 0.6, 0.04), C_CHARCOAL)
+			_vb(Vector3(0.08, 1.25, -back - 0.01), Vector3(0.03, 0.6, 0.04), C_CHARCOAL)
+		else:
+			_vb(Vector3(0.0, 1.2, -back - 0.005), Vector3(width - 0.14, 0.55, 0.03), C_CHARCOAL)
+			_vb(Vector3(0.0, 1.25, -back - 0.02), Vector3(width - 0.3, 0.3, 0.02), Color(0.35, 0.3, 0.28), Tex.GLOW)
+			_vb(Vector3(0.0, 0.5, -back - 0.01), Vector3(width * 0.5, 0.03, 0.04), C_METAL)
+		_vb(Vector3(0.0, 2.22, 0.0), Vector3(width, 0.04, depth), C_WHITE)
+	else:
+		_vb(Vector3(0.0, 0.05, 0.03), Vector3(width, 0.1, depth - 0.1), C_CHARCOAL)
+		_vb(Vector3(0.0, 0.48, 0.0), Vector3(width - 0.01, 0.76, depth - 0.04), front)
+		var doors: int = maxi(int(round(width / 0.6)), 1)
+		for door: int in range(doors):
+			var door_x: float = -width * 0.5 + width / float(doors) * (float(door) + 0.5)
+			_vb(Vector3(door_x, 0.76, -back + 0.005), Vector3(width / float(doors) * 0.4, 0.025, 0.03), C_METAL)
+		_vb(Vector3(0.0, 0.89, -0.01), Vector3(width + 0.002, 0.04, depth + 0.02), C_WOOD_DARK, Tex.WOOD)
+		match variant:
+			1:
+				_vb(Vector3(0.0, 0.915, -0.04), Vector3(0.5, 0.012, 0.38), C_METAL.lightened(0.2))
+				add_cylinder(Vector3(0.0, 0.91, 0.18), 0.02, 0.02, 0.3, C_METAL, Tex.NONE, 6)
+			2:
+				_vb(Vector3(0.0, 0.915, -0.03), Vector3(0.56, 0.012, 0.46), C_CHARCOAL.darkened(0.3))
+			_:
+				add_cylinder(Vector3(0.2, 0.91, 0.05), 0.07, 0.07, 0.22, C_WOOD, Tex.WOOD, 8)
+		_vb(Vector3(0.0, 1.82, back - 0.2), Vector3(width - 0.01, 0.72, 0.34), front)
+		_vb(Vector3(0.0, 1.48, back - 0.2), Vector3(width - 0.05, 0.02, 0.3), C_CREAM, Tex.GLOW)
+	_cb(Vector3(0.0, height * 0.5, 0.0), Vector3(width, height, depth))
+	end_prop()
+
+
+## Schlafen: Einbau-Kleiderschrankwand (schmale Türen, jede dritte Tür verspiegelt, Kranzleiste).
+func prop_wardrobe_wall(pos: Vector3, yaw: float, width: float, finish: Color, index: int) -> void:
+	begin_prop("WardrobeWall", pos, yaw)
+	var depth: float = 0.6
+	var height: float = 2.15
+	_vb(Vector3(0.0, height * 0.5, 0.0), Vector3(width, height, depth), finish)
+	var doors: int = maxi(int(round(width / 0.5)), 1)
+	var door_width: float = width / float(doors)
+	for door: int in range(doors):
+		var door_x: float = -width * 0.5 + door_width * (float(door) + 0.5)
+		var mirrored: bool = (index * doors + door) % 3 == 1
+		var panel: Color = C_SKY.lightened(0.45) if mirrored else finish.darkened(0.04)
+		_vb(Vector3(door_x, height * 0.5 + 0.02, -depth * 0.5 - 0.012), Vector3(door_width - 0.02, height - 0.12, 0.024), panel, Tex.GLOW if mirrored else Tex.NONE)
+		if not mirrored:
+			var handle_x: float = door_x + (door_width * 0.5 - 0.07) * (1.0 if door % 2 == 0 else -1.0)
+			_vb(Vector3(handle_x, 1.05, -depth * 0.5 - 0.035), Vector3(0.025, 0.3, 0.025), C_METAL)
+	_vb(Vector3(0.0, 0.04, -0.01), Vector3(width + 0.003, 0.08, depth + 0.01), finish.darkened(0.25))
+	_vb(Vector3(0.0, height + 0.03, -0.01), Vector3(width + 0.004, 0.06, depth + 0.05), finish.darkened(0.12))
+	_cb(Vector3(0.0, height * 0.5, 0.0), Vector3(width, height + 0.06, depth))
+	end_prop()
+
+
+## Büro & Kinder: weisses Würfelregal mit farbigen Boxen, Ordnern und Spielzeug.
+func prop_cube_shelf(pos: Vector3, yaw: float, width: float, height: float, frame: Color, index: int) -> void:
+	begin_prop("CubeShelf", pos, yaw)
+	var depth: float = 0.42
+	var columns: int = maxi(int(round(width / 0.4)), 1)
+	var rows: int = maxi(int(round(height / 0.38)), 1)
+	var cell_w: float = width / float(columns)
+	var cell_h: float = height / float(rows)
+	_vb(Vector3(0.0, height * 0.5, depth * 0.5 - 0.015), Vector3(width - 0.01, height - 0.01, 0.03), frame.darkened(0.08))
+	for column: int in range(columns + 1):
+		_vb(Vector3(-width * 0.5 + cell_w * column, height * 0.5, -0.005), Vector3(0.035, height, depth), frame)
+	for row: int in range(rows + 1):
+		_vb(Vector3(0.0, cell_h * row, -0.006), Vector3(width + 0.03, 0.035, depth + 0.002), frame)
+	var box_colors: Array[Color] = [C_CORAL, C_TEAL.lightened(0.15), C_MUSTARD, C_SAGE, C_SKY.darkened(0.1), C_PLUM.lightened(0.2)]
+	for row: int in range(rows):
+		for column: int in range(columns):
+			var cx: float = -width * 0.5 + cell_w * (float(column) + 0.5)
+			var cy: float = cell_h * row + 0.02
+			var pick: int = (index * 7 + row * 5 + column * 3) % 9
+			if pick < 3:
+				_vb(Vector3(cx, cy + (cell_h - 0.06) * 0.5, -0.02), Vector3(cell_w - 0.07, cell_h - 0.07, depth - 0.07),
+					box_colors[(index + row * 2 + column) % box_colors.size()], Tex.FABRIC)
+			elif pick < 6:
+				for book: int in range(5):
+					var book_h: float = cell_h * (0.62 + 0.06 * float((book + row) % 3))
+					_vb(Vector3(cx - cell_w * 0.32 + book * 0.06, cy + book_h * 0.5, 0.0), Vector3(0.05, book_h, depth * 0.7),
+						BOOK_COLORS[(book + column + row) % BOOK_COLORS.size()])
+			elif pick == 6:
+				add_sphere(Vector3(cx, cy + 0.12, -0.02), Vector3(0.1, 0.1, 0.1), box_colors[(row + column) % box_colors.size()], Tex.NONE, 4, 7)
+	_cb(Vector3(0.0, height * 0.5, 0.0), Vector3(width, height, depth))
+	end_prop()
+
+
 # ---------------------------------------------------------------- Beschilderung & Wanddeko
 
 func prop_sign_pylon(pos: Vector3, yaw: float, title: String, color: Color, board_y: float = 3.1) -> void:
