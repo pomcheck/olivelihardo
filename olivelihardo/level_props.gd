@@ -727,6 +727,17 @@ func prop_planter_barrier(pos: Vector3, yaw: float, length: float) -> void:
 	end_prop()
 
 
+## Hängelampe über dem Gang (Schirm unten bei 2.6 m, Kabel nach oben). Reine Deko ohne Kollision.
+func prop_pendant_lamp(pos: Vector3, shade: Color = C_MUSTARD) -> void:
+	begin_decor(pos, 0.0)
+	add_cylinder(Vector3(0.0, 2.88, 0.0), 0.012, 0.012, 0.9, C_CHARCOAL, Tex.NONE, 4)
+	add_cylinder(Vector3(0.0, 3.76, 0.0), 0.09, 0.09, 0.04, C_CHARCOAL, Tex.NONE, 8)
+	add_cylinder(Vector3(0.0, 2.6, 0.0), 0.34, 0.07, 0.3, shade, Tex.NONE, 12)
+	add_cylinder(Vector3(0.0, 2.84, 0.0), 0.07, 0.07, 0.05, C_CHARCOAL, Tex.NONE, 8)
+	add_sphere(Vector3(0.0, 2.63, 0.0), Vector3(0.09, 0.07, 0.09), Color(1.0, 0.95, 0.75), Tex.GLOW, 4, 8)
+	end_prop()
+
+
 # ---------------------------------------------------------------- Gangwände (ein System pro Ebene)
 ## Alle Gangwand-Elemente: Ursprung = Bodenmitte, Front (-Z) zeigt zum Gang, Breite entlang X.
 ## Nebeneinander gestellt ergeben gleiche Elemente eine durchgehende, ruhige Wand.

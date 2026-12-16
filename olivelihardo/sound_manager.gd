@@ -9,6 +9,8 @@ const EFFECT_NAMES: Array[StringName] = [
 	&"creak", &"click", &"clack", &"whir", &"thump",
 	# Spielerfigur: Schritte (zwei Varianten + leise beim Schleichen), Landung, Todes-Stöhnen.
 	&"step_a", &"step_b", &"step_soft", &"land", &"grunt",
+	# Tells der neuen Fallen: Einkaufswagen, Holz/Glas knackt, Schublade schlägt.
+	&"rattle", &"crack", &"thunk",
 ]
 ## Anzahl gleichzeitiger 3D-Stimmen für positionale Effekte (play_sfx_at).
 const POSITIONAL_VOICES: int = 8
@@ -150,6 +152,12 @@ func _make_effect(effect_name: StringName) -> AudioStreamWAV:
 			return _to_wav(_synth_land())
 		&"grunt":
 			return _to_wav(_synth_grunt())
+		&"rattle":
+			return _to_wav(_synth_rattle())
+		&"crack":
+			return _to_wav(_synth_crack())
+		&"thunk":
+			return _to_wav(_synth_thunk())
 	var duration: float = _effect_duration(effect_name)
 	var frame_count: int = int(SAMPLE_RATE * duration)
 	var samples: PackedByteArray = PackedByteArray()
@@ -296,6 +304,65 @@ func _synth_step(thump_hz: float, scuff_cutoff: float, level: float, seed_value:
 		band_low += (low - band_low) * low_coeff
 		var scuff: float = (low - band_low) * exp(-time * 55.0) * minf(time * 400.0, 1.0) * 0.6
 		out[frame] = (thump + scuff) * level * 0.5
+	return out
+
+
+## Einkaufswagen: schnelles metallisches Klappern (kurze, hohe Impulse mit leichtem Klingen).
+func _synth_rattle() -> PackedFloat32Array:
+	var rng_local: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng_local.seed = 71
+	var duration: float = 0.6
+	var count: int = int(SAMPLE_RATE * duration)
+	var out: PackedFloat32Array = PackedFloat32Array()
+	out.resize(count)
+	var next_hit: float = 0.0
+	var hit_time: float = -1.0
+	var ring_hz: float = 2200.0
+	for frame: int in range(count):
+		var time: float = float(frame) / SAMPLE_RATE
+		if time >= next_hit:
+			hit_time = time
+			next_hit = time + rng_local.randf_range(0.025, 0.05)
+			ring_hz = rng_local.randf_range(1700.0, 3100.0)
+		var since: float = time - hit_time
+		var ping: float = sin(TAU * ring_hz * since) * exp(-since * 90.0)
+		var click: float = rng_local.randf_range(-1.0, 1.0) * exp(-since * 400.0)
+		var envelope: float = minf(time * 30.0, 1.0) * (1.0 - time / duration)
+		out[frame] = (ping * 0.35 + click * 0.3) * envelope
+	return out
+
+
+## Knacken (Holz/Kabel reisst): ein scharfer Knall mit kurzem Splittern danach.
+func _synth_crack() -> PackedFloat32Array:
+	var rng_local: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng_local.seed = 113
+	var count: int = int(SAMPLE_RATE * 0.35)
+	var out: PackedFloat32Array = PackedFloat32Array()
+	out.resize(count)
+	var band: float = 0.0
+	for frame: int in range(count):
+		var time: float = float(frame) / SAMPLE_RATE
+		var noise: float = rng_local.randf_range(-1.0, 1.0)
+		band += (noise - band) * 0.55
+		var snap: float = (noise - band) * exp(-time * 70.0)
+		var splinter: float = 0.0
+		if time > 0.04 and rng_local.randf() < 0.012:
+			splinter = rng_local.randf_range(-1.0, 1.0)
+		out[frame] = (snap * 0.8 + splinter * 0.5 * exp(-time * 8.0) + sin(TAU * 140.0 * time) * exp(-time * 30.0) * 0.3) * 0.6
+	return out
+
+
+## Schublade schlägt auf: kurzer, hölzerner Doppelschlag.
+func _synth_thunk() -> PackedFloat32Array:
+	var count: int = int(SAMPLE_RATE * 0.2)
+	var out: PackedFloat32Array = PackedFloat32Array()
+	out.resize(count)
+	var phase: float = 0.0
+	for frame: int in range(count):
+		var time: float = float(frame) / SAMPLE_RATE
+		phase += TAU * lerpf(210.0, 120.0, time / 0.2) / SAMPLE_RATE
+		var knock: float = sin(phase) * (exp(-time * 45.0) + 0.6 * exp(-maxf(time - 0.06, 0.0) * 50.0) * float(time > 0.06))
+		out[frame] = (knock + sin(phase * 3.1) * exp(-time * 70.0) * 0.3) * 0.5
 	return out
 
 
