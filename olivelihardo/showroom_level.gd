@@ -136,6 +136,7 @@ var nav_ready: bool = false
 func _ready() -> void:
 	rng.seed = 20241104
 	init_kit()
+	occlusion_enabled = true
 	_build_slabs()
 	_build_outer_walls()
 	_build_connections()
@@ -161,6 +162,14 @@ func _ready() -> void:
 	_spawn_enemies()
 
 
+## Hohe Möbel und Schilder zwischen Kamera und Spieler werden durchsichtig (level_kit.gd).
+func _process(delta: float) -> void:
+	var player: Node3D = get_tree().get_first_node_in_group("player") as Node3D
+	var camera: Camera3D = get_viewport().get_camera_3d()
+	if player != null and camera != null:
+		update_occluders(delta, player.global_position, camera.global_position)
+
+
 func _physics_process(_delta: float) -> void:
 	var player: Node3D = get_tree().get_first_node_in_group("player") as Node3D
 	if player != null and player.global_position.y < -4.0 and player.has_method("take_damage"):
@@ -168,6 +177,14 @@ func _physics_process(_delta: float) -> void:
 
 
 # ---------------------------------------------------------------- Struktur
+
+## Bodenhöhe der Ebene, auf der `origin` steht (für die Durchsicht hoher Möbel/Schilder).
+func _occluder_floor(origin: Vector3) -> float:
+	for band: int in range(BANDS.size()):
+		if origin.z <= (BANDS[band]["south"] as float) and origin.z > (BANDS[band]["north"] as float):
+			return minf(band_y(band), origin.y)
+	return origin.y
+
 
 func band_y(band: int) -> float:
 	return BANDS[band]["y"] as float
@@ -1260,24 +1277,24 @@ func _price_tag(furniture_pos: Vector3, yaw: float, text: String) -> void:
 # ---------------------------------------------------------------- Tor, Ausgang, Wegmarkierung
 
 func _build_gate_and_exit() -> void:
-	# Eingangstor am Ladeneingang vorne links, quer über dem ersten Wegstück (Richtung Norden).
+	# Eingangstor am Ladeneingang: niedriger Rahmen (verdeckt nichts), Begrüssung als Fussmatte.
 	var gate_pos: Vector3 = Vector3(-29.0, 0.0, 7.5)
 	var gate_yaw: float = PI * 0.5
 	begin_prop("StartGate", gate_pos, gate_yaw)
-	col_box(Vector3(0.0, 1.6, -2.4), Vector3(0.5, 3.2, 0.5))
-	col_box(Vector3(0.0, 1.6, 2.4), Vector3(0.5, 3.2, 0.5))
-	add_box(Vector3(0.0, 1.6, -2.4), Vector3(0.5, 3.2, 0.5), C_WOOD, Tex.WOOD)
-	add_box(Vector3(0.0, 1.6, 2.4), Vector3(0.5, 3.2, 0.5), C_WOOD, Tex.WOOD)
-	add_box(Vector3(0.0, 3.45, 0.0), Vector3(0.6, 0.5, 5.4), C_MUSTARD)
-	add_box(Vector3(0.0, 3.45, 0.0), Vector3(0.64, 0.3, 5.0), C_NAVY)
+	col_box(Vector3(0.0, 1.2, -2.4), Vector3(0.36, 2.4, 0.36))
+	col_box(Vector3(0.0, 1.2, 2.4), Vector3(0.36, 2.4, 0.36))
+	add_box(Vector3(0.0, 1.2, -2.4), Vector3(0.36, 2.4, 0.36), C_WOOD, Tex.WOOD)
+	add_box(Vector3(0.0, 1.2, 2.4), Vector3(0.36, 2.4, 0.36), C_WOOD, Tex.WOOD)
+	add_box(Vector3(0.0, 2.55, 0.0), Vector3(0.4, 0.3, 5.16), C_NAVY)
+	add_box(Vector3(0.0, 2.55, 0.0), Vector3(0.42, 0.12, 5.0), C_MUSTARD)
+	add_label("EINGANG", Vector3(-0.22, 2.55, 0.0), -PI * 0.5, 0.0045, C_WHITE, C_NAVY.darkened(0.5), 64, 0.0, 3.0)
 	end_prop()
-	begin_decor(gate_pos + Vector3(0.0, 4.7, 0.0), gate_yaw)
-	add_box(Vector3.ZERO, Vector3(0.2, 1.7, 5.2), C_NAVY)
-	add_box(Vector3(0.0, 0.0, 0.0), Vector3(0.26, 1.5, 5.0), C_MUSTARD.darkened(0.1))
-	add_box(Vector3(0.0, 0.0, 0.0), Vector3(0.3, 1.3, 4.8), C_NAVY)
-	add_label("WILLKOMMEN", Vector3(0.2, 0.3, 0.0), -PI * 0.5, 0.012, C_WHITE, C_NAVY.darkened(0.5), 100, 0.0, 4.4)
-	add_label("im Möbelhaus  -  folgt dem Weg!", Vector3(0.2, -0.3, 0.0), -PI * 0.5, 0.0062, C_MUSTARD, C_NAVY.darkened(0.5), 80, 0.0, 4.4)
-	add_label("Notausgang: ganz oben", Vector3(-0.2, -0.1, 0.0), PI * 0.5, 0.008, C_WHITE, C_NAVY.darkened(0.5), 80, 0.0, 4.4)
+	begin_decor(Vector3(-29.0, 0.0, 9.4), 0.0)
+	add_box(Vector3(0.0, 0.012, 0.0), Vector3(4.0, 0.02, 2.4), C_NAVY)
+	add_box(Vector3(0.0, 0.02, 0.0), Vector3(3.8, 0.02, 2.2), C_MUSTARD.darkened(0.1))
+	add_box(Vector3(0.0, 0.028, 0.0), Vector3(3.6, 0.02, 2.0), C_NAVY)
+	add_label("WILLKOMMEN", Vector3(0.0, 0.05, -0.3), 0.0, 0.008, C_WHITE, C_NAVY.darkened(0.5), 100, -PI * 0.5, 3.3)
+	add_label("folgt dem Weg!  -  Notausgang ganz oben", Vector3(0.0, 0.05, 0.45), 0.0, 0.0042, C_MUSTARD, C_NAVY.darkened(0.5), 72, -PI * 0.5, 3.3)
 	end_prop()
 	# Notausgang: Öffnung in der Nordwand mit Vorraum und Tageslicht.
 	var y: float = band_y(4)

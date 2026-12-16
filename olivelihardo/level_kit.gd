@@ -53,6 +53,28 @@ var reserve_active: bool = false
 var _suppressed: bool = false
 var _box_counter: int = 0
 
+# --- Durchsicht: hohe Möbel zwischen Kamera und Spieler werden durchsichtig -----------------
+## Nur das Level schaltet das ein (Gegner-Visuals aus der Möbelfabrik bleiben normale Meshes).
+var occlusion_enabled: bool = false
+## Ab dieser Höhe (über dem Möbel-Ursprung) kann ein Möbel den Spieler verdecken.
+const OCCLUDER_MIN_HEIGHT: float = 1.25
+## Ab dieser Höhe verdeckt es auch den Boden vor dem Spieler (Schilder, Regalwände).
+const OCCLUDER_TALL_HEIGHT: float = 2.6
+## Grösser als das = Gebäudestruktur (Böden, Aussenwände) – wird nie ausgeblendet.
+const OCCLUDER_MAX_SPAN: float = 24.0
+const OCCLUDER_CELL_X: float = 6.0
+const OCCLUDER_CELL_Z: float = 5.0
+const OCCLUDER_ALPHA: float = 0.22
+## Wie lange ein Möbel nach dem letzten Verdecken noch durchsichtig bleibt (gegen Flackern).
+const OCCLUDER_HOLD: float = 0.35
+var occluder_cells: Array[Dictionary] = []
+var _occ_cell_index: Dictionary = {}
+var _occ_batches: Dictionary = {}
+var _fade_materials: Dictionary = {}
+var _staging: bool = false
+var _stage: Dictionary = {}
+var _stage_nodes: Array[Node3D] = []
+
 
 func init_kit() -> void:
 	_world_root = Node3D.new()
@@ -67,6 +89,12 @@ func init_kit() -> void:
 	glow.vertex_color_use_as_albedo = true
 	glow.vertex_color_is_srgb = true
 	_materials[Tex.GLOW] = glow
+	for tex: int in _materials.keys():
+		var faded: StandardMaterial3D = (_materials[tex] as StandardMaterial3D).duplicate() as StandardMaterial3D
+		faded.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		faded.albedo_color = Color(1.0, 1.0, 1.0, OCCLUDER_ALPHA)
+		faded.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
+		_fade_materials[tex] = faded
 
 
 ## Normales Godot-Material (kein eigener Shader): Farbe kommt aus den Eckpunkten, optional eine
@@ -106,6 +134,7 @@ func begin_prop(prop_name: String, position: Vector3, yaw: float = 0.0) -> Stati
 	_prop_xf = Transform3D(Basis(Vector3.UP, yaw), position)
 	_prop_name = prop_name
 	_prop_yaw = yaw
+	_begin_stage()
 	return _prop_body
 
 
@@ -116,9 +145,12 @@ func begin_decor(position: Vector3, yaw: float = 0.0) -> void:
 	_prop_xf = Transform3D(Basis(Vector3.UP, yaw), position)
 	_prop_name = "Decor"
 	_prop_yaw = yaw
+	_begin_stage()
 
 
 func end_prop() -> void:
+	if _staging:
+		_commit_stage()
 	if _suppressed and _prop_body != null and _prop_body.get_parent() == null:
 		_prop_body.free()
 	_suppressed = false
@@ -370,6 +402,12 @@ func add_prism(
 
 
 func _batch_for(world_position: Vector3, tex: int) -> BatchData:
+	if _staging:
+		if not _stage.has(tex):
+			var staged: BatchData = BatchData.new()
+			staged.tex = tex
+			_stage[tex] = staged
+		return _stage[tex] as BatchData
 	var key: String = "%d_%d_%d_%d" % [
 		floori(world_position.x / CHUNK_SIZE_X),
 		floori(world_position.y / CHUNK_SIZE_Y),
@@ -453,6 +491,165 @@ func flush_batches() -> void:
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_world_root.add_child(instance)
 	_batches.clear()
+	for key: String in _occ_batches.keys():
+		var occ: BatchData = _occ_batches[key] as BatchData
+		var cell: Dictionary = occluder_cells[int(key.get_slice("|", 0))]
+		var occ_instance: MeshInstance3D = _mesh_from_batch(occ)
+		occ_instance.name = "Occluder_%s" % key.replace("|", "_")
+		_world_root.add_child(occ_instance)
+		(cell["meshes"] as Array).append(occ_instance)
+	_occ_batches.clear()
+
+
+func _mesh_from_batch(batch: BatchData) -> MeshInstance3D:
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = batch.vertices
+	arrays[Mesh.ARRAY_NORMAL] = batch.normals
+	arrays[Mesh.ARRAY_COLOR] = batch.colors
+	arrays[Mesh.ARRAY_TEX_UV] = batch.uvs
+	arrays[Mesh.ARRAY_INDEX] = batch.indices
+	var mesh: ArrayMesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var instance: MeshInstance3D = MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.material_override = _materials[batch.tex] as Material
+	instance.set_meta("tex", batch.tex)
+	if batch.tex == Tex.GLOW:
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return instance
+
+
+# ---------------------------------------------------------------- Durchsicht (Occluder)
+## Jedes Möbel wird erst gesammelt (_stage). Beim end_prop() entscheidet seine Grösse:
+## niedrig -> normale Sammel-Meshes; hoch -> eigene Zelle (6 x 5 m), die das Level zur Laufzeit
+## durchsichtig schalten kann, sobald sie zwischen Kamera und Spieler steht.
+
+func _begin_stage() -> void:
+	_staging = true
+	_stage.clear()
+	_stage_nodes.clear()
+
+
+func _commit_stage() -> void:
+	_staging = false
+	if _suppressed or _stage.is_empty():
+		_stage.clear()
+		_stage_nodes.clear()
+		return
+	var bounds: AABB = AABB()
+	var first: bool = true
+	for tex: int in _stage.keys():
+		for point: Vector3 in (_stage[tex] as BatchData).vertices:
+			if first:
+				bounds = AABB(point, Vector3.ZERO)
+				first = false
+			else:
+				bounds = bounds.expand(point)
+	var base_y: float = _occluder_floor(_prop_xf.origin)
+	var height: float = bounds.end.y - base_y
+	var span: float = maxf(bounds.size.x, bounds.size.z)
+	var floating: bool = bounds.position.y > base_y + 1.2 and bounds.size.y > 0.3
+	var is_occluder: bool = occlusion_enabled and span < OCCLUDER_MAX_SPAN and (height > OCCLUDER_MIN_HEIGHT or floating)
+	if not is_occluder:
+		var center: Vector3 = bounds.get_center()
+		for tex: int in _stage.keys():
+			var target: BatchData = _chunk_batch(center, tex)
+			_append_batch(target, _stage[tex] as BatchData)
+		_stage.clear()
+		_stage_nodes.clear()
+		return
+	var tall: bool = height > OCCLUDER_TALL_HEIGHT or floating
+	var origin: Vector3 = _prop_xf.origin
+	var cell_key: String = "%d_%d_%d_%d" % [floori(origin.x / OCCLUDER_CELL_X), floori(origin.z / OCCLUDER_CELL_Z),
+		floori((base_y + 0.5) / 2.0), 1 if tall else 0]
+	var cell_id: int
+	if _occ_cell_index.has(cell_key):
+		cell_id = _occ_cell_index[cell_key]
+		var cell: Dictionary = occluder_cells[cell_id]
+		cell["aabb"] = (cell["aabb"] as AABB).merge(bounds)
+	else:
+		cell_id = occluder_cells.size()
+		_occ_cell_index[cell_key] = cell_id
+		occluder_cells.append({"aabb": bounds, "tall": tall, "meshes": [], "nodes": [], "faded": false, "hold": 0.0})
+	(occluder_cells[cell_id]["nodes"] as Array).append_array(_stage_nodes)
+	for tex: int in _stage.keys():
+		var key: String = "%d|%d" % [cell_id, tex]
+		if not _occ_batches.has(key):
+			var created: BatchData = BatchData.new()
+			created.tex = tex
+			_occ_batches[key] = created
+		_append_batch(_occ_batches[key] as BatchData, _stage[tex] as BatchData)
+	_stage.clear()
+	_stage_nodes.clear()
+
+
+## Bodenhöhe unter einem Möbel (Levels mit Ebenen überschreiben das).
+func _occluder_floor(origin: Vector3) -> float:
+	return origin.y
+
+
+func _chunk_batch(world_position: Vector3, tex: int) -> BatchData:
+	var was_staging: bool = _staging
+	_staging = false
+	var batch: BatchData = _batch_for(world_position, tex)
+	_staging = was_staging
+	return batch
+
+
+func _append_batch(target: BatchData, source: BatchData) -> void:
+	var offset: int = target.vertices.size()
+	target.vertices.append_array(source.vertices)
+	target.normals.append_array(source.normals)
+	target.colors.append_array(source.colors)
+	target.uvs.append_array(source.uvs)
+	var shifted: PackedInt32Array = source.indices.duplicate()
+	for index: int in range(shifted.size()):
+		shifted[index] += offset
+	target.indices.append_array(shifted)
+
+
+## Jeden Frame vom Level aufgerufen. Sichtlinien von der Kamera zum Spieler (Füsse, Brust, Kopf)
+## und – nur für sehr hohe Dinge – zum Boden direkt vor ihm. Was dazwischen steht, wird durchsichtig.
+func update_occluders(delta: float, focus: Vector3, camera_position: Vector3) -> void:
+	var targets: Array[Vector3] = [focus + Vector3(0.0, 0.25, 0.0), focus + Vector3(0.0, 1.0, 0.0), focus + Vector3(0.0, 1.8, 0.0)]
+	var ahead: Vector3 = focus - Vector3(camera_position.x - focus.x, 0.0, camera_position.z - focus.z).normalized()
+	var tall_targets: Array[Vector3] = [focus + (ahead - focus) * 2.5 + Vector3(0.0, 0.2, 0.0),
+		focus + (ahead - focus) * 5.0 + Vector3(0.0, 0.2, 0.0)]
+	var reach: float = Vector2(camera_position.x - focus.x, camera_position.z - focus.z).length() + 7.0
+	for cell: Dictionary in occluder_cells:
+		var box: AABB = cell["aabb"]
+		var hit: bool = false
+		var center: Vector3 = box.get_center()
+		if Vector2(center.x - focus.x, center.z - focus.z).length() - box.size.length() * 0.5 < reach:
+			var grown: AABB = box.grow(0.25)
+			for target: Vector3 in targets:
+				if grown.intersects_segment(target, camera_position):
+					hit = true
+					break
+			if not hit and cell["tall"]:
+				for target: Vector3 in tall_targets:
+					if box.intersects_segment(target, camera_position):
+						hit = true
+						break
+		if hit:
+			cell["hold"] = OCCLUDER_HOLD
+		else:
+			cell["hold"] = maxf((cell["hold"] as float) - delta, 0.0)
+		var want_faded: bool = (cell["hold"] as float) > 0.0
+		if want_faded != (cell["faded"] as bool):
+			_set_cell_faded(cell, want_faded)
+
+
+func _set_cell_faded(cell: Dictionary, faded: bool) -> void:
+	cell["faded"] = faded
+	for mesh: MeshInstance3D in cell["meshes"]:
+		var tex: int = mesh.get_meta("tex", 0)
+		mesh.material_override = (_fade_materials[tex] if faded else _materials[tex]) as Material
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if tex != Tex.GLOW else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for node: Node3D in cell["nodes"]:
+		if is_instance_valid(node):
+			node.visible = not faded
 
 
 # ---------------------------------------------------------------- Signs, lights
@@ -488,6 +685,8 @@ func add_label(
 	label.position = _prop_xf * local_position
 	label.rotation = Vector3(pitch, yaw + _prop_yaw, 0.0)
 	_world_root.add_child(label)
+	if _staging:
+		_stage_nodes.append(label)
 	return label
 
 
@@ -525,6 +724,8 @@ func add_texture_panel(
 	instance.position = _prop_xf * local_position
 	instance.rotation.y = yaw + _prop_yaw
 	_world_root.add_child(instance)
+	if _staging:
+		_stage_nodes.append(instance)
 
 
 func world_footprints() -> Array[Dictionary]:
